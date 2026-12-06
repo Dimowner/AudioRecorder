@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dimowner.audiorecorder.v2.audio.readAuthorName
 import com.dimowner.audiorecorder.v2.audio.readDescription
+import com.dimowner.audiorecorder.v2.data.FileDataSource
 import com.dimowner.audiorecorder.v2.data.PrefsV2
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.di.qualifiers.IoDispatcher
@@ -42,6 +43,7 @@ import javax.inject.Inject
 class RecordInfoViewModel @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val recordsDataSource: RecordsDataSource,
+    private val fileDataSource: FileDataSource,
     private val prefs: PrefsV2,
 ) : ViewModel() {
 
@@ -68,11 +70,22 @@ class RecordInfoViewModel @Inject constructor(
     private val _isSaving = mutableStateOf(false)
     val isSaving: State<Boolean> = _isSaving
 
+    /**
+     * Reads a tag from the recording at [filePath]; empty when it cannot be read. A recording in a
+     * user-picked folder is read through a temporary copy, since jaudiotagger needs a real file.
+     */
+    private fun readTag(filePath: String, read: (File) -> String): String = try {
+        fileDataSource.useRecordAsFile(filePath, block = read)
+    } catch (e: Exception) {
+        Timber.w(e, "Could not read tags of %s", filePath)
+        ""
+    }
+
     fun loadAuthorName(filePath: String) {
         if (_authorName.value != null) return // already loaded
         viewModelScope.launch {
             val name = withContext(ioDispatcher) {
-                File(filePath).readAuthorName()
+                readTag(filePath) { it.readAuthorName() }
             }
             _authorName.value = name
         }
@@ -91,7 +104,7 @@ class RecordInfoViewModel @Inject constructor(
                 if (dbRecord != null && dbRecord.description.isNotBlank()) {
                     dbRecord.description
                 } else {
-                    val fileDesc = File(filePath).readDescription()
+                    val fileDesc = readTag(filePath) { it.readDescription() }
                     if (fileDesc.isNotBlank() && dbRecord != null) {
                         try {
                             recordsDataSource.updateRecord(dbRecord.copy(description = fileDesc))

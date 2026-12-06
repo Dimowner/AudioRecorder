@@ -501,6 +501,15 @@ public class FileUtil {
 				Environment.MEDIA_MOUNTED_READ_ONLY.equals(state));
 	}
 
+	/**
+	 * Whether the app can read the file at {@code path} right now. On Android 10+ this, not where the
+	 * file lives, is what decides playback: V2 moves recordings into shared storage, where the
+	 * app can read the files it created, while the old public AudioRecorder folder stays blocked.
+	 */
+	public static boolean isFileReadable(String path) {
+		return path != null && new File(path).canRead();
+	}
+
 	public static boolean isFileInExternalStorage(Context context, String path) {
 		String privateDir = "";
 		try {

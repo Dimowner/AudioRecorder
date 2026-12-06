@@ -73,6 +73,7 @@ import com.dimowner.audiorecorder.v2.data.model.ChannelCount
 import com.dimowner.audiorecorder.v2.data.model.NameFormat
 import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SampleRate
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
 import timber.log.Timber
 import androidx.compose.ui.platform.LocalResources
 
@@ -84,6 +85,7 @@ internal fun SettingsScreen(
     showNameFormatConstructorScreen: () -> Unit,
     uiState: SettingsState,
     onAction: (SettingsScreenAction) -> Unit,
+    requestStoragePermission: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -111,6 +113,9 @@ internal fun SettingsScreen(
                 Timber.d("SettingsScreen: On Resume")
                 //Pick up a format that was just built in the name format constructor.
                 onAction(SettingsScreenAction.RefreshNameFormat)
+                // Folder access and the storage permission change outside the app: an SD card
+                // taken out, a permission granted in system settings.
+                onAction(SettingsScreenAction.RefreshStorageLocationState)
             }
 
             Lifecycle.Event.ON_PAUSE -> {
@@ -200,6 +205,20 @@ internal fun SettingsScreen(
                     currentAuthorName = uiState.recordAuthorName,
                     onAction = onAction,
                 )
+                Spacer(modifier = Modifier.size(8.dp))
+                StorageLocationSettingRow(
+                    currentValue = uiState.storageLocation,
+                    onAction = onAction,
+                    customFolderUri = uiState.customFolderUri,
+                    customFolderLabel = uiState.customFolderLabel,
+                    isCustomFolderReachable = uiState.isCustomFolderReachable,
+                    sharedFolderProblem = uiState.sharedFolderProblem,
+                    storageMoveStatus = uiState.storageMoveStatus,
+                    // The answer needs nothing from here: the system dialog pauses the screen, and
+                    // the refresh on resume picks the permission up.
+                    onAllowAccess = requestStoragePermission,
+                )
+                Spacer(modifier = Modifier.size(8.dp))
                 ResetRecordingSettingsPanel(
                     sizePerMin = stringResource(id = R.string.size_per_min, uiState.sizePerMin),
                     recordingSettingsText = uiState.recordingSettingsText,
@@ -511,6 +530,7 @@ fun SettingsScreenPreview() {
         appName = "App Name",
         appVersion = "1.0.0",
         maxRecordingDurationMinutes = 120,
+        storageLocation = StorageLocation.PublicRecordings,
         recordAuthorName = "Author name",
         isLegacyAppUser = true,
     ), {})

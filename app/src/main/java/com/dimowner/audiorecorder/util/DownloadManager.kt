@@ -38,10 +38,20 @@ private const val MAX_INSERT_ATTEMPTS = 32
  * Copies list of files into Download directory.
  * @author Dimowner
  */
-fun downloadFiles(context: Context, list: List<File>, listener: OnCopyListListener?) {
+/**
+ * @param preparationFailures selected recordings that could not even be prepared for copying; they
+ * count as failed in the result message, so a partial export is never reported as a full success.
+ */
+fun downloadFiles(
+	context: Context,
+	list: List<File>,
+	preparationFailures: Int,
+	listener: OnCopyListListener?,
+) {
 	var copied = 0
 	var copiedPercent = 0
-	var failed = 0
+	var failed = preparationFailures
+	val total = list.size + preparationFailures
 	var totalSize = 0f
 	for (f in list) {
 		totalSize += f.length()
@@ -66,12 +76,12 @@ fun downloadFiles(context: Context, list: List<File>, listener: OnCopyListListen
 			override fun onCopyFinish(message: String) {
 				copied++
 				copiedPercent += ((size * 100) / totalSize).toInt()
-				if (copied + failed == list.size) {
-					if (list.size == 1) {
+				if (copied + failed == total) {
+					if (total == 1) {
 						listener?.onCopyFinish(message)
-					} else if (copied == list.size) {
+					} else if (copied == total) {
 						listener?.onCopyFinish(context.resources.getQuantityString(R.plurals.downloading_success_count, copied, copied))
-					} else if (failed == list.size) {
+					} else if (failed == total) {
 						listener?.onCopyFinish(context.resources.getQuantityString(R.plurals.downloading_failed_count, failed, failed))
 					} else if (copied > 0 && failed > 0) {
 						listener?.onCopyFinish(context.getString(R.string.downloading_success_and_fail_count, copied, failed))
@@ -83,12 +93,12 @@ fun downloadFiles(context: Context, list: List<File>, listener: OnCopyListListen
 
 			override fun onError(message: String) {
 				failed++
-				if (copied + failed == list.size) {
-					if (list.size == 1) {
+				if (copied + failed == total) {
+					if (total == 1) {
 						listener?.onError(message)
 					} else if (copied > 0 && failed > 0) {
 						listener?.onCopyFinish(context.getString(R.string.downloading_success_and_fail_count, copied, failed))
-					} else if (failed == list.size) {
+					} else if (failed == total) {
 						listener?.onCopyFinish(context.resources.getQuantityString(R.plurals.downloading_failed_count, failed, failed))
 					}
 				}

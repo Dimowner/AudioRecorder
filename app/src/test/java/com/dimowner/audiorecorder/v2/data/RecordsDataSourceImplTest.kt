@@ -16,15 +16,22 @@
 package com.dimowner.audiorecorder.v2.data
 
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.dimowner.audiorecorder.app.info.RecordInfo
+import com.dimowner.audiorecorder.audio.AudioDecoder
 import com.dimowner.audiorecorder.v2.app.records.models.RecordsFilter
 import com.dimowner.audiorecorder.v2.audio.BrokenRecordRestorer
+import com.dimowner.audiorecorder.v2.audio.TagScratchCleaner
+import com.dimowner.audiorecorder.v2.data.migration.RecordsPublisher
+import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SortOrder
 import com.dimowner.audiorecorder.v2.data.room.RecordDao
 import com.dimowner.audiorecorder.v2.data.room.RecordEntity
+import com.dimowner.audiorecorder.v2.data.room.RecordIdAndPath
 import io.mockk.MockKAnnotations
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -36,6 +43,10 @@ import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertNotNull
 import junit.framework.TestCase.assertNull
 import junit.framework.TestCase.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
@@ -64,6 +75,18 @@ class RecordsDataSourceImplTest {
     @MockK
     lateinit var brokenRecordRestorer: BrokenRecordRestorer
 
+    @RelaxedMockK
+    lateinit var mediaStoreIndexer: MediaStoreIndexer
+
+    @MockK
+    lateinit var recordsTrash: RecordsTrash
+
+    @MockK
+    lateinit var recordsPublisher: RecordsPublisher
+
+    @MockK
+    lateinit var tagScratchCleaner: TagScratchCleaner
+
     private lateinit var recordsDataSourceImpl: RecordsDataSourceImpl
 
     private val testRecordEntity =  RecordEntity(
@@ -89,11 +112,29 @@ class RecordsDataSourceImplTest {
     fun setUp() {
         MockKAnnotations.init(this)
 
+        // Null means "recordings are in app-private storage", so tags are written in place —
+        // which is what these tests assert against.
+        every { fileDataSource.getRewriteScratchDir(any()) } returns null
+        // Plain file paths throughout: the recording is handed to the block as it is.
+        every { fileDataSource.useRecordAsFile(any(), any(), any<(File) -> Any?>()) } answers {
+            thirdArg<(File) -> Any?>().invoke(File(firstArg<String>()))
+        }
+        every { fileDataSource.getRecordFileSize(any()) } answers { File(firstArg<String>()).length() }
+        every { fileDataSource.findRecordFileSize(any()) } answers { File(firstArg<String>()).length() }
+        every { tagScratchCleaner.isRestorePending(any()) } returns false
+        every { fileDataSource.getRecordFileName(any()) } answers { File(firstArg<String>()).name }
+
         recordsDataSourceImpl = RecordsDataSourceImpl(
             prefs,
             recordDao,
             fileDataSource,
-            brokenRecordRestorer
+            brokenRecordRestorer,
+            mediaStoreIndexer,
+            // No scratch dir: AAC sidecars are written next to the recording, as before.
+            ScratchDirProvider { null },
+            recordsTrash,
+            recordsPublisher,
+            tagScratchCleaner,
         )
     }
 
@@ -213,6 +254,127 @@ class RecordsDataSourceImplTest {
     }
 
     @Test
+    fun test_updateRecordDescription_real_file_gets_the_rewrite_scratch_dir_and_is_rescanned() = runBlocking {
+        val id = 101L
+        val file = tempFolder.newFile("note.opus")
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = file.absolutePath)
+        every { recordDao.updateRecord(any()) } returns 1
+
+        recordsDataSourceImpl.updateRecordDescription(id, "some description", writeToFile = true)
+
+        verify(exactly = 1) { fileDataSource.getRewriteScratchDir(any()) }
+        // The tag changed the file's size, which other apps read from MediaStore.
+        verify(exactly = 1) { mediaStoreIndexer.index(file) }
+    }
+
+    @Test
+    fun test_updateRecordDescription_document_is_not_copied_through_scratch_a_second_time() = runBlocking {
+        val id = 101L
+        val documentPath = "content://com.android.externalstorage.documents/tree/primary%3ARecs/document/primary%3ARecs%2Fnote.opus"
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = documentPath)
+        every { recordDao.updateRecord(any()) } returns 1
+
+        val result = recordsDataSourceImpl.updateRecordDescription(id, "some description", writeToFile = true)
+
+        assertTrue(result)
+        // useRecordAsFile already hands the tag writer a private copy, which can hold a sibling.
+        verify(exactly = 0) { fileDataSource.getRewriteScratchDir(any()) }
+        verify(exactly = 1) { fileDataSource.useRecordAsFile(documentPath, true, any<(File) -> Any?>()) }
+        // MediaStore does not know the document by that path, nor would a scan of the copy help.
+        verify(exactly = 0) { mediaStoreIndexer.index(any()) }
+    }
+
+    /**
+     * Runs [block] with jaudiotagger faked so that "writing the tag" appends [grownBy] bytes to
+     * [file], which is what a first-time tag block or a longer M4A description does to a real one.
+     */
+    private inline fun <T> withTagWriteGrowing(file: File, grownBy: Int, block: () -> T): T {
+        val audioFileMock = mockk<AudioFile>(relaxed = true)
+        val tagMock = mockk<Tag>(relaxed = true)
+        mockkStatic(AudioFileIO::class)
+        try {
+            every { AudioFileIO.read(file) } returns audioFileMock
+            every { audioFileMock.tagOrCreateAndSetDefault } returns tagMock
+            every { AudioFileIO.write(audioFileMock) } answers { file.appendBytes(ByteArray(grownBy)) }
+            return block()
+        } finally {
+            unmockkStatic(AudioFileIO::class)
+        }
+    }
+
+    @Test
+    fun test_updateRecordDescription_stores_the_size_the_tag_left_the_file_with() = runBlocking {
+        val id = 101L
+        val file = tempFolder.newFile("grown.mp3").apply { writeBytes(ByteArray(400)) }
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = file.absolutePath, size = 400)
+        every { recordDao.updateRecord(any()) } returns 1
+        every { recordDao.updateRecordSize(any(), any()) } returns 1
+
+        val result = withTagWriteGrowing(file, grownBy = 138) {
+            recordsDataSourceImpl.updateRecordDescription(id, "a note", writeToFile = true)
+        }
+
+        assertTrue(result)
+        assertEquals(538L, file.length())
+        // Only the size is written, so a rename or new waveform made meanwhile is not undone.
+        verify(exactly = 1) { recordDao.updateRecordSize(id, 538L) }
+        verify(exactly = 1) { recordDao.updateRecord(any()) }
+    }
+
+    @Test
+    fun test_updateRecordDescription_leaves_the_stored_size_alone_when_the_file_did_not_change() = runBlocking {
+        val id = 101L
+        val file = tempFolder.newFile("same.mp3").apply { writeBytes(ByteArray(400)) }
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = file.absolutePath, size = 400)
+        every { recordDao.updateRecord(any()) } returns 1
+
+        val result = withTagWriteGrowing(file, grownBy = 0) {
+            recordsDataSourceImpl.updateRecordDescription(id, "a note", writeToFile = true)
+        }
+
+        assertTrue(result)
+        verify(exactly = 0) { recordDao.updateRecordSize(any(), any()) }
+    }
+
+    @Test
+    fun test_updateRecordDescription_takes_a_documents_size_from_the_copy_it_wrote_back() = runBlocking {
+        val id = 101L
+        val documentPath = "content://com.android.externalstorage.documents/tree/primary%3ARecs/document/primary%3ARecs%2Fnote.mp3"
+        // What useRecordAsFile hands the block: the document's private copy.
+        val copy = tempFolder.newFile("note.mp3").apply { writeBytes(ByteArray(400)) }
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = documentPath, size = 400)
+        every { recordDao.updateRecord(any()) } returns 1
+        every { recordDao.updateRecordSize(any(), any()) } returns 1
+        every { fileDataSource.useRecordAsFile(documentPath, true, any<(File) -> Any?>()) } answers {
+            thirdArg<(File) -> Any?>().invoke(copy)
+        }
+
+        val result = withTagWriteGrowing(copy, grownBy = 50) {
+            recordsDataSourceImpl.updateRecordDescription(id, "a note", writeToFile = true)
+        }
+
+        assertTrue(result)
+        verify(exactly = 1) { recordDao.updateRecordSize(id, 450L) }
+        // Asking the provider would give 0 for one that reports no size, and store that.
+        verify(exactly = 0) { fileDataSource.getRecordFileSize(any()) }
+    }
+
+    @Test
+    fun test_updateRecordDescription_never_stores_a_size_of_zero() = runBlocking {
+        val id = 101L
+        val file = tempFolder.newFile("empty.mp3")
+        every { recordDao.getRecordById(id) } returns testRecordEntity.copy(path = file.absolutePath, size = 400)
+        every { recordDao.updateRecord(any()) } returns 1
+
+        val result = withTagWriteGrowing(file, grownBy = 0) {
+            recordsDataSourceImpl.updateRecordDescription(id, "a note", writeToFile = true)
+        }
+
+        assertTrue(result)
+        verify(exactly = 0) { recordDao.updateRecordSize(any(), any()) }
+    }
+
+    @Test
     fun test_updateRecordDescription_record_not_found() = runBlocking {
         val id = 101L
 
@@ -315,10 +477,8 @@ class RecordsDataSourceImplTest {
         val record = testRecordEntity.toRecord()
         val newName = "record_new_name"
         val renamedPath = "path/record_new_name"
-        val renamedFile = mockk<File>()
 
-        every { fileDataSource.renameFile(record.path, newName) } returns renamedFile
-        every { renamedFile.absolutePath } returns renamedPath
+        every { fileDataSource.renameFile(record.path, newName) } returns renamedPath
         every { recordDao.updateRecord(any()) } returns 1
 
         val result = recordsDataSourceImpl.renameRecord(record, newName)
@@ -350,21 +510,17 @@ class RecordsDataSourceImplTest {
         val record = testRecordEntity.toRecord()
         val newName = "record_new_name"
         val renamedPath = "path/record_new_name"
-        val renamedFile = mockk<File>()
-        val rolledBackFile = mockk<File>()
 
-        every { fileDataSource.renameFile(record.path, newName) } returns renamedFile
-        every { renamedFile.absolutePath } returns renamedPath
-        every { rolledBackFile.absolutePath } returns record.path
+        every { fileDataSource.renameFile(record.path, newName) } returns renamedPath
         every { recordDao.updateRecord(any()) } returns 0
-        every { fileDataSource.renameFile(renamedPath, record.name) } returns rolledBackFile
+        every { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) } returns record.path
 
         val result = recordsDataSourceImpl.renameRecord(record, newName)
 
         assertFalse(result)
         verify(exactly = 1) { fileDataSource.renameFile(record.path, newName) }
         verify(exactly = 1) { recordDao.updateRecord(record.copy(name = newName, path = renamedPath).toRecordEntity()) }
-        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, record.name) }
+        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) }
     }
 
     @Test
@@ -372,21 +528,17 @@ class RecordsDataSourceImplTest {
         val record = testRecordEntity.toRecord()
         val newName = "record_new_name"
         val renamedPath = "path/record_new_name"
-        val renamedFile = mockk<File>()
-        val rolledBackFile = mockk<File>()
 
-        every { fileDataSource.renameFile(record.path, newName) } returns renamedFile
-        every { renamedFile.absolutePath } returns renamedPath
-        every { rolledBackFile.absolutePath } returns record.path
+        every { fileDataSource.renameFile(record.path, newName) } returns renamedPath
         every { recordDao.updateRecord(any()) } throws Exception("Failed to update record")
-        every { fileDataSource.renameFile(renamedPath, record.name) } returns rolledBackFile
+        every { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) } returns record.path
 
         val result = recordsDataSourceImpl.renameRecord(record, newName)
 
         assertFalse(result)
         verify(exactly = 1) { fileDataSource.renameFile(record.path, newName) }
         verify(exactly = 1) { recordDao.updateRecord(record.copy(name = newName, path = renamedPath).toRecordEntity()) }
-        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, record.name) }
+        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) }
     }
 
     @Test
@@ -394,18 +546,79 @@ class RecordsDataSourceImplTest {
         val record = testRecordEntity.toRecord()
         val newName = "record_new_name"
         val renamedPath = "path/record_new_name"
-        val renamedFile = mockk<File>()
 
-        every { fileDataSource.renameFile(record.path, newName) } returns renamedFile
-        every { renamedFile.absolutePath } returns renamedPath
+        every { fileDataSource.renameFile(record.path, newName) } returns renamedPath
         every { recordDao.updateRecord(any()) } throws Exception("Failed to update record")
-        every { fileDataSource.renameFile(renamedPath, record.name) } throws Exception("Failed to rollback")
+        every { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) } throws Exception("Failed to rollback")
 
         val result = recordsDataSourceImpl.renameRecord(record, newName)
 
         assertFalse(result)
         verify(exactly = 1) { fileDataSource.renameFile(record.path, newName) }
-        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, record.name) }
+        verify(exactly = 1) { fileDataSource.renameFile(renamedPath, FILE_BASE_NAME) }
+    }
+
+    @Test
+    fun test_renameRecord_names_the_file_without_characters_shared_storage_refuses() = runBlocking {
+        val record = testRecordEntity.toRecord()
+        val newName = "Meeting 10:30? a/b"
+        val renamedPath = "Meeting 10_30_ a_b.m4a"
+
+        every { fileDataSource.renameFile(record.path, "Meeting 10_30_ a_b") } returns renamedPath
+        every { recordDao.updateRecord(any()) } returns 1
+
+        assertTrue(recordsDataSourceImpl.renameRecord(record, newName))
+
+        verify(exactly = 1) { fileDataSource.renameFile(record.path, "Meeting 10_30_ a_b") }
+        // The app shows the name as typed.
+        verify(exactly = 1) { recordDao.updateRecord(record.copy(name = newName, path = renamedPath).toRecordEntity()) }
+    }
+
+    @Test
+    fun test_renameRecord_that_keeps_the_file_name_changes_only_the_row() = runBlocking {
+        // Moved into shared storage as "Meeting 10_30_.m4a", shown as "Meeting 10:30?".
+        val record = testRecordEntity.toRecord().copy(name = "Meeting 10:30?", path = "dir/Meeting 10_30_.m4a")
+        every { recordDao.updateRecord(any()) } returns 1
+
+        assertTrue(recordsDataSourceImpl.renameRecord(record, "Meeting 10:30*"))
+
+        verify(exactly = 0) { fileDataSource.renameFile(any(), any()) }
+        verify(exactly = 1) { recordDao.updateRecord(record.copy(name = "Meeting 10:30*").toRecordEntity()) }
+        verify(exactly = 0) { mediaStoreIndexer.reindex(any(), any()) }
+    }
+
+    @Test
+    fun test_renameRecord_that_keeps_the_file_name_does_not_touch_the_file_when_the_row_fails() = runBlocking {
+        val record = testRecordEntity.toRecord().copy(name = "Meeting 10:30?", path = "dir/Meeting 10_30_.m4a")
+        every { recordDao.updateRecord(any()) } returns 0
+
+        assertFalse(recordsDataSourceImpl.renameRecord(record, "Meeting 10:30*"))
+
+        verify(exactly = 0) { fileDataSource.renameFile(any(), any()) }
+    }
+
+    @Test
+    fun test_renameRecord_rolls_back_to_the_file_name_not_the_record_name() = runBlocking {
+        // The row's name is not the file's; rolled back to the row's, the row would point at a
+        // file that is not there any more.
+        val record = testRecordEntity.toRecord().copy(name = "Meeting 10:30?", path = "dir/Meeting 10_30_.m4a")
+        every { fileDataSource.renameFile(record.path, "Other") } returns "dir/Other.m4a"
+        every { recordDao.updateRecord(any()) } returns 0
+        every { fileDataSource.renameFile("dir/Other.m4a", "Meeting 10_30_") } returns record.path
+
+        assertFalse(recordsDataSourceImpl.renameRecord(record, "Other"))
+
+        verify(exactly = 1) { fileDataSource.renameFile("dir/Other.m4a", "Meeting 10_30_") }
+    }
+
+    @Test
+    fun test_renameRecord_refused_by_storage_changes_nothing() = runBlocking {
+        val record = testRecordEntity.toRecord()
+        every { fileDataSource.renameFile(record.path, any()) } returns null
+
+        assertFalse(recordsDataSourceImpl.renameRecord(record, "Other"))
+
+        verify(exactly = 0) { recordDao.updateRecord(any()) }
     }
 
     @Test
@@ -466,174 +679,119 @@ class RecordsDataSourceImplTest {
         verify(exactly = 2) { fileDataSource.deleteRecordFile(testRecordEntity.path) }
     }
 
+    // ==================== trash and restore ====================
+    // What hiding the file of a trashed recording does is RecordsTrashTest's. These cover what the
+    // data source decides on top of it.
+
+    private fun givenNotInUse(recordId: Long) {
+        every { recordsPublisher.isHeld(recordId) } returns false
+        every { prefs.recordedRecordId } returns -1L
+    }
+
     @Test
-    fun test_moveRecordToRecycleById_success() = runBlocking {
-        // 1. Setup
-        val recordId = 101L
-        val initialRecord = testRecordEntity.copy(id = recordId, isMovedToRecycle = false, removed = -1)
+    fun test_moveRecordToRecycle_hands_the_record_to_the_trash_with_its_file_to_hide() = runBlocking {
+        val record = testRecordEntity.copy(id = 101L)
+        every { recordDao.getRecordById(101L) } returns record
+        givenNotInUse(101L)
+        every { recordsTrash.trash(any(), any(), any()) } returns true
 
-        // We use a slot to capture what is actually passed to the update function
-        val updatedRecordSlot = slot<RecordEntity>()
+        val result = recordsDataSourceImpl.moveRecordToRecycle(101L)
 
-        every { recordDao.getRecordById(recordId) } returns initialRecord
-        every { recordDao.updateRecord(capture(updatedRecordSlot)) } returns 1
-
-        // 2. Execution
-        val result = recordsDataSourceImpl.moveRecordToRecycle(recordId)
-
-        // 3. Verification
         assertTrue(result)
+        verify(exactly = 1) { recordsTrash.trash(record, true, any()) }
+    }
 
-        // Check the captured argument to ensure logic inside the function worked
-        val capturedRecord = updatedRecordSlot.captured
-        assertEquals(recordId, capturedRecord.id)
-        assertTrue(capturedRecord.isMovedToRecycle)
-        assertTrue(capturedRecord.removed > 0) // Verify timestamp was set
+    @Test
+    fun test_moveRecordToRecycle_leaves_the_file_of_a_held_record_alone() = runBlocking {
+        val record = testRecordEntity.copy(id = 101L)
+        every { recordDao.getRecordById(101L) } returns record
+        every { recordsPublisher.isHeld(101L) } returns true
+        every { prefs.recordedRecordId } returns -1L
+        every { recordsTrash.trash(any(), any(), any()) } returns true
 
-        verify(exactly = 1) { recordDao.updateRecord(any()) }
+        val result = recordsDataSourceImpl.moveRecordToRecycle(101L)
+
+        // Trashed all the same: only the rename waits for whatever is working on the file.
+        assertTrue(result)
+        verify(exactly = 1) { recordsTrash.trash(record, false, any()) }
+    }
+
+    @Test
+    fun test_moveRecordToRecycle_leaves_the_file_of_the_recording_in_progress_alone() = runBlocking {
+        val record = testRecordEntity.copy(id = 101L)
+        every { recordDao.getRecordById(101L) } returns record
+        every { recordsPublisher.isHeld(101L) } returns false
+        every { prefs.recordedRecordId } returns 101L
+        every { recordsTrash.trash(any(), any(), any()) } returns true
+
+        recordsDataSourceImpl.moveRecordToRecycle(101L)
+
+        verify(exactly = 1) { recordsTrash.trash(record, false, any()) }
     }
 
     @Test
     fun test_moveRecordToRecycle_recordNotFound_returnsFalse() = runBlocking {
-        // 1. Setup - Simulate record returning null
-        val recordId = 999L
-        every { recordDao.getRecordById(recordId) } returns null
+        every { recordDao.getRecordById(999L) } returns null
 
-        // 2. Execution
-        val result = recordsDataSourceImpl.moveRecordToRecycle(recordId)
+        val result = recordsDataSourceImpl.moveRecordToRecycle(999L)
 
-        // 3. Verification
         assertFalse(result)
-
-        // Ensure we never attempted an update
-        verify(exactly = 0) { recordDao.updateRecord(any()) }
+        verify(exactly = 0) { recordsTrash.trash(any(), any(), any()) }
     }
 
     @Test
-    fun test_moveRecordsToRecycle_success() = runBlocking {
-        // 1. Setup
-        val ids = listOf(101L, 102L)
-        val record1 = testRecordEntity.copy(id = 101L, isMovedToRecycle = false, removed = -1)
-        val record2 = testRecordEntity.copy(id = 102L, isMovedToRecycle = false, removed = -1)
+    fun test_moveRecordToRecycle_reports_a_record_the_trash_could_not_take() = runBlocking {
+        every { recordDao.getRecordById(101L) } returns testRecordEntity.copy(id = 101L)
+        givenNotInUse(101L)
+        every { recordsTrash.trash(any(), any(), any()) } returns false
 
-        val capturedListSlot = slot<List<RecordEntity>>()
+        assertFalse(recordsDataSourceImpl.moveRecordToRecycle(101L))
+    }
 
-        every { recordDao.getRecordsByIds(ids) } returns listOf(record1, record2)
-        every { recordDao.updateRecords(capture(capturedListSlot)) } returns 2
+    @Test
+    fun test_moveRecordsToRecycle_counts_the_records_that_were_trashed() = runBlocking {
+        val ids = listOf(101L, 102L, 103L)
+        val records = ids.map { testRecordEntity.copy(id = it) }
+        every { recordDao.getRecordsByIds(ids) } returns records
+        every { recordsPublisher.isHeld(any()) } returns false
+        every { prefs.recordedRecordId } returns -1L
+        every { recordsTrash.trash(any(), any(), any()) } answers { firstArg<RecordEntity>().id != 102L }
 
-        // 2. Execution
         val resultCount = recordsDataSourceImpl.moveRecordsToRecycle(ids)
 
-        // 3. Verification
         assertEquals(2, resultCount)
-
-        // Verify all items in the list were updated correctly
-        val capturedList = capturedListSlot.captured
-        assertEquals(2, capturedList.size)
-
-        capturedList.forEach { record ->
-            assertTrue(record.isMovedToRecycle)
-            assertTrue(record.removed > 0)
-        }
+        verify(exactly = 3) { recordsTrash.trash(any(), true, any()) }
     }
 
-    // ==================== restoreRecordFromRecycle ====================
-
     @Test
-    fun test_restoreRecordFromRecycle_success() = runBlocking {
-        val recordId = 101L
-        val initialRecord = testRecordEntity.copy(
-            id = recordId,
-            isMovedToRecycle = true,
-            removed = 999L
-        )
+    fun test_restoreRecordFromRecycle_hands_the_record_to_the_trash() = runBlocking {
+        val record = testRecordEntity.copy(id = 101L, isMovedToRecycle = true, removed = 999L)
+        every { recordDao.getRecordById(101L) } returns record
+        every { recordsTrash.restore(record) } returns true
 
-        val updatedRecordSlot = slot<RecordEntity>()
-
-        every { recordDao.getRecordById(recordId) } returns initialRecord
-        every { recordDao.updateRecord(capture(updatedRecordSlot)) } returns 1
-
-        val result = recordsDataSourceImpl.restoreRecordFromRecycle(recordId)
+        val result = recordsDataSourceImpl.restoreRecordFromRecycle(101L)
 
         assertTrue(result)
-
-        val captured = updatedRecordSlot.captured
-        assertEquals(recordId, captured.id)
-        assertFalse(captured.isMovedToRecycle)
-        assertEquals(Long.MAX_VALUE, captured.removed)
-
-        verify(exactly = 1) { recordDao.getRecordById(recordId) }
-        verify(exactly = 1) { recordDao.updateRecord(any()) }
+        verify(exactly = 1) { recordsTrash.restore(record) }
     }
 
     @Test
     fun test_restoreRecordFromRecycle_recordNotFound() = runBlocking {
-        val recordId = 999L
+        every { recordDao.getRecordById(999L) } returns null
 
-        every { recordDao.getRecordById(recordId) } returns null
-
-        val result = recordsDataSourceImpl.restoreRecordFromRecycle(recordId)
+        val result = recordsDataSourceImpl.restoreRecordFromRecycle(999L)
 
         assertFalse(result)
-        verify(exactly = 0) { recordDao.updateRecord(any()) }
+        verify(exactly = 0) { recordsTrash.restore(any()) }
     }
 
     @Test
-    fun test_restoreRecordFromRecycle_updateFails_returnsFalse() = runBlocking {
-        val recordId = 101L
-        val initialRecord = testRecordEntity.copy(
-            id = recordId,
-            isMovedToRecycle = true,
-            removed = 999L
-        )
+    fun test_restoreRecordFromRecycle_reports_a_restore_the_trash_could_not_do() = runBlocking {
+        val record = testRecordEntity.copy(id = 101L, isMovedToRecycle = true, removed = 999L)
+        every { recordDao.getRecordById(101L) } returns record
+        every { recordsTrash.restore(record) } returns false
 
-        every { recordDao.getRecordById(recordId) } returns initialRecord
-        every { recordDao.updateRecord(any()) } returns 0
-
-        val result = recordsDataSourceImpl.restoreRecordFromRecycle(recordId)
-
-        assertFalse(result)
-        verify(exactly = 1) { recordDao.updateRecord(any()) }
-    }
-
-    @Test
-    fun test_restoreRecordFromRecycle_preservesOtherFields() = runBlocking {
-        val recordId = 101L
-        val initialRecord = testRecordEntity.copy(
-            id = recordId,
-            name = "my_recording",
-            path = "some/path/to/file",
-            isMovedToRecycle = true,
-            removed = 123456L,
-        )
-
-        val updatedRecordSlot = slot<RecordEntity>()
-
-        every { recordDao.getRecordById(recordId) } returns initialRecord
-        every { recordDao.updateRecord(capture(updatedRecordSlot)) } returns 1
-
-        val result = recordsDataSourceImpl.restoreRecordFromRecycle(recordId)
-
-        assertTrue(result)
-
-        val captured = updatedRecordSlot.captured
-        // Restored fields
-        assertFalse(captured.isMovedToRecycle)
-        assertEquals(Long.MAX_VALUE, captured.removed)
-        // Preserved fields
-        assertEquals(recordId, captured.id)
-        assertEquals("my_recording", captured.name)
-        assertEquals("some/path/to/file", captured.path)
-        assertEquals(initialRecord.duration, captured.duration)
-        assertEquals(initialRecord.created, captured.created)
-        assertEquals(initialRecord.added, captured.added)
-        assertEquals(initialRecord.format, captured.format)
-        assertEquals(initialRecord.size, captured.size)
-        assertEquals(initialRecord.sampleRate, captured.sampleRate)
-        assertEquals(initialRecord.channelCount, captured.channelCount)
-        assertEquals(initialRecord.bitrate, captured.bitrate)
-        assertTrue(captured.isBookmarked)
-        assertEquals(initialRecord.isWaveformProcessed, captured.isWaveformProcessed)
+        assertFalse(recordsDataSourceImpl.restoreRecordFromRecycle(101L))
     }
 
     // ==================== getAllRecords ====================
@@ -1204,6 +1362,194 @@ class RecordsDataSourceImplTest {
         assertFalse(result)
     }
 
+    // ==================== getLostRecordIds ====================
+
+    private val firstId = Long.MIN_VALUE
+
+    private fun idAndPath(id: Long) = RecordIdAndPath(id, "/records/$id.m4a")
+
+    /**
+     * The files of [ids] are the only ones that exist, whichever way they are asked about: the whole
+     * page at once, as the walk does, or one by one, as the re-check of a suspect does.
+     */
+    private fun givenFilesExist(vararg ids: Long) {
+        val exists = { path: String -> ids.any { path == "/records/$it.m4a" } }
+        every { fileDataSource.findMissingRecordFiles(any()) } answers {
+            firstArg<Collection<String>>().filterNotTo(HashSet(), exists)
+        }
+        every { fileDataSource.isRecordFileExists(any()) } answers { exists(firstArg()) }
+    }
+
+    private fun givenRows(vararg ids: Long) {
+        for (id in ids) {
+            every { recordDao.getRecordById(id) } returns testRecordEntity.copy(id = id, path = "/records/$id.m4a")
+        }
+    }
+
+    @Test
+    fun test_getLostRecordIds_emptyLibrary() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns emptyList()
+
+        assertTrue(recordsDataSourceImpl.getLostRecordIds().isEmpty())
+    }
+
+    @Test
+    fun test_getLostRecordIds_reportsOnlyTheRecordsWhoseFileIsGone() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns listOf(1L, 2L, 3L, 4L).map(::idAndPath)
+        givenFilesExist(1L, 3L)
+        givenRows(2L, 4L)
+
+        assertEquals(listOf(2L, 4L), recordsDataSourceImpl.getLostRecordIds())
+    }
+
+    @Test
+    fun test_getLostRecordIds_asksAboutAWholePageOfFilesAtOnce() = runBlocking {
+        // For records in a picked folder one question per record is two calls into the provider
+        // each; the page goes to findMissingRecordFiles together, and only the one it reports
+        // missing is looked at again on its own.
+        val paths = listOf(1L, 2L, 3L, 4L).map(::idAndPath)
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns paths
+        givenFilesExist(1L, 3L, 4L)
+        givenRows(2L)
+
+        recordsDataSourceImpl.getLostRecordIds()
+
+        verify(exactly = 1) { fileDataSource.findMissingRecordFiles(paths.map { it.path }) }
+        verify(exactly = 1) { fileDataSource.isRecordFileExists(any()) }
+    }
+
+    @Test
+    fun test_getLostRecordIds_findsLostRecordsPastTheFirstPage() = runBlocking {
+        // The records screen shows the newest 50. A lost record far behind them must still be found,
+        // and so must one on the page after a full one.
+        val fullPage = (1L..500L).toList()
+        every { recordDao.getRecordPathsPageAfterId(firstId, 500) } returns fullPage.map(::idAndPath)
+        every { recordDao.getRecordPathsPageAfterId(500L, 500) } returns listOf(501L, 502L).map(::idAndPath)
+        givenFilesExist(*(fullPage - 7L).toLongArray(), 501L)
+        givenRows(7L, 502L)
+
+        assertEquals(listOf(7L, 502L), recordsDataSourceImpl.getLostRecordIds())
+        verify(exactly = 1) { recordDao.getRecordPathsPageAfterId(500L, 500) }
+    }
+
+    @Test
+    fun test_getLostRecordIds_stopsAtAShortPage() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns listOf(idAndPath(1L))
+        givenFilesExist(1L)
+
+        recordsDataSourceImpl.getLostRecordIds()
+
+        verify(exactly = 1) { recordDao.getRecordPathsPageAfterId(any(), any()) }
+    }
+
+    @Test
+    fun test_getLostRecordIds_aRecordMovedWhileTheWalkRanIsNotLost() = runBlocking {
+        // The storage migration copies the file, re-points the row, then deletes the source. The walk
+        // read the old path before that, and finds nothing there after.
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns listOf(idAndPath(1L))
+        every { fileDataSource.findMissingRecordFiles(any()) } returns setOf("/records/1.m4a")
+        every { recordDao.getRecordById(1L) } returns testRecordEntity.copy(id = 1L, path = "/moved/1.m4a")
+        every { fileDataSource.isRecordFileExists("/moved/1.m4a") } returns true
+
+        assertTrue(recordsDataSourceImpl.getLostRecordIds().isEmpty())
+    }
+
+    @Test
+    fun test_getLostRecordIds_aRecordDeletedWhileTheWalkRanIsNotReported() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns listOf(idAndPath(1L))
+        every { fileDataSource.findMissingRecordFiles(any()) } returns setOf("/records/1.m4a")
+        every { recordDao.getRecordById(1L) } returns null
+
+        assertTrue(recordsDataSourceImpl.getLostRecordIds().isEmpty())
+    }
+
+    @Test
+    fun test_getLostRecordIds_aRecordTrashedWhileTheWalkRanIsNotReported() = runBlocking {
+        // A trashed record is not in the list the user sees, and the trash hides its file.
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns listOf(idAndPath(1L))
+        every { fileDataSource.findMissingRecordFiles(any()) } returns setOf("/records/1.m4a")
+        every { recordDao.getRecordById(1L) } returns testRecordEntity.copy(id = 1L, isMovedToRecycle = true)
+        every { fileDataSource.isRecordFileExists(any()) } returns false
+
+        assertTrue(recordsDataSourceImpl.getLostRecordIds().isEmpty())
+    }
+
+    @Test
+    fun test_getLostRecordIds_aFailureIsThrownNotPassedOffAsAWholeWalk() = runBlocking {
+        // A partial result returned as complete would have the weekly check store its time, and the
+        // records the walk never reached would go unchecked for a week.
+        every { recordDao.getRecordPathsPageAfterId(firstId, 500) } returns (1L..500L).map(::idAndPath)
+        every { recordDao.getRecordPathsPageAfterId(500L, 500) } throws IllegalStateException("db closed")
+        givenFilesExist(*((1L..500L).toList() - 3L).toLongArray())
+        givenRows(3L)
+
+        val failed = try {
+            recordsDataSourceImpl.getLostRecordIds()
+            false
+        } catch (e: IllegalStateException) {
+            true
+        }
+
+        assertTrue(failed)
+    }
+
+    @Test
+    fun test_getLostRecordIds_cancellingDuringTheLastPageWithNothingMissingIsNotSwallowed() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns (1L..10L).map(::idAndPath)
+        lateinit var walk: Deferred<List<Long>>
+        every { fileDataSource.findMissingRecordFiles(any()) } answers {
+            walk.cancel()
+            emptySet()
+        }
+        walk = async(start = CoroutineStart.LAZY) { recordsDataSourceImpl.getLostRecordIds() }
+
+        val cancelled = try {
+            walk.await()
+            false
+        } catch (e: CancellationException) {
+            true
+        }
+
+        assertTrue("a cancelled walk must not return as if it were complete", cancelled)
+    }
+
+    @Test
+    fun test_getLostRecordIds_cancellingStopsTheWalk() = runBlocking {
+        every { recordDao.getRecordPathsPageAfterId(firstId, any()) } returns (1L..10L).map(::idAndPath)
+        lateinit var walk: Deferred<List<Long>>
+        every { fileDataSource.findMissingRecordFiles(any()) } answers {
+            walk.cancel()
+            firstArg<Collection<String>>().toSet()
+        }
+        // Lazy: the walk must not start before `walk` is assigned, because the page check cancels it.
+        walk = async(start = CoroutineStart.LAZY) { recordsDataSourceImpl.getLostRecordIds() }
+
+        val cancelled = try {
+            walk.await()
+            false
+        } catch (e: CancellationException) {
+            true
+        }
+
+        assertTrue("the walk must not swallow its cancellation", cancelled)
+        verify(exactly = 0) { recordDao.getRecordById(any()) }
+    }
+
+    @Test
+    fun test_getRecords_asksForALongListOfIdsInChunks() = runBlocking {
+        // SQLite caps the variables in one statement; a library of lost records can be longer.
+        val chunks = mutableListOf<List<Long>>()
+        every { recordDao.getRecordsByIds(capture(chunks)) } answers {
+            firstArg<List<Long>>().map { testRecordEntity.copy(id = it) }
+        }
+
+        val result = recordsDataSourceImpl.getRecords((1L..1200L).toList() + -5L)
+
+        assertEquals(listOf(500, 500, 200), chunks.map { it.size })
+        assertEquals("every id comes back once", (1L..1200L).toList(), result.map { it.id }.sorted())
+        assertTrue("an invalid id never reaches the query", chunks.none { -5L in it })
+    }
+
     // ==================== deleteRecordAndFileForever - record not found ====================
 
     @Test
@@ -1217,4 +1563,180 @@ class RecordsDataSourceImplTest {
         assertFalse(result)
         verify(exactly = 0) { recordDao.deleteRecordById(any()) }
     }
+
+    // ── Restoring a recording a crash interrupted ──────────────────────────────
+
+    /**
+     * Runs [block] with the restorer reporting [result] and [AudioDecoder] reading [file] as it is
+     * after restoring: [infoSize] bytes, 12 seconds long.
+     */
+    private inline fun <T> withRestoredFile(
+        file: File,
+        infoSize: Long,
+        result: BrokenRecordRestorer.RestoreResult = BrokenRecordRestorer.RestoreResult.Success(12_000_000L),
+        infoFormat: String = "mp3",
+        infoSampleRate: Int = 44100,
+        block: () -> T,
+    ): T {
+        every { brokenRecordRestorer.restoreFile(any(), any(), any(), any(), any(), any()) } returns result
+        mockkStatic(AudioDecoder::class)
+        try {
+            every { AudioDecoder.readRecordInfo(file) } returns RecordInfo(
+                "name", infoFormat, 12_000_000L, infoSize, file.absolutePath, 0L, infoSampleRate, 1, 128000, false,
+            )
+            return block()
+        } finally {
+            unmockkStatic(AudioDecoder::class)
+        }
+    }
+
+    private fun givenBrokenRecordFile(name: String, format: String = "mp3", sampleRate: Int = 32000): File {
+        val file = tempFolder.newFile(name).apply { writeBytes(ByteArray(400)) }
+        every { recordDao.getRecordById(101L) } returns testRecordEntity.copy(
+            path = file.absolutePath, duration = 0, size = 0, format = format, bitrate = 128000, sampleRate = sampleRate,
+        )
+        every { prefs.recordAuthorName } returns "Alice"
+        return file
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_writes_the_title_and_author_tags_a_normal_stop_would_have() = runBlocking {
+        val file = givenBrokenRecordFile("broken.mp3")
+        every { recordDao.updateRecord(any()) } returns 1
+        val audioFileMock = mockk<AudioFile>(relaxed = true)
+        val tagMock = mockk<Tag>(relaxed = true)
+        mockkStatic(AudioFileIO::class)
+        try {
+            every { AudioFileIO.read(file) } returns audioFileMock
+            every { audioFileMock.tagOrCreateAndSetDefault } returns tagMock
+            every { AudioFileIO.write(audioFileMock) } just Runs
+
+            val result = withRestoredFile(file, infoSize = 400) {
+                recordsDataSourceImpl.restoreBrokenRecord(101L)
+            }
+
+            assertTrue(result)
+            verify(exactly = 1) { tagMock.setField(FieldKey.TITLE, "name") }
+            verify(exactly = 1) { tagMock.setField(FieldKey.ARTIST, "Alice") }
+        } finally {
+            unmockkStatic(AudioFileIO::class)
+        }
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_stores_the_size_the_tags_left_the_file_with() = runBlocking {
+        val file = givenBrokenRecordFile("grown.mp3")
+        val saved = slot<RecordEntity>()
+        every { recordDao.updateRecord(capture(saved)) } returns 1
+
+        // The decoder read the file before the tags were written, which made it 138 bytes longer.
+        val result = withTagWriteGrowing(file, grownBy = 138) {
+            withRestoredFile(file, infoSize = 400) { recordsDataSourceImpl.restoreBrokenRecord(101L) }
+        }
+
+        assertTrue(result)
+        assertEquals(538L, file.length())
+        assertEquals(538L, saved.captured.size)
+        assertEquals(12_000L, saved.captured.duration)
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_rescans_the_file_the_tags_resized() = runBlocking {
+        val file = givenBrokenRecordFile("rescan.mp3")
+        every { recordDao.updateRecord(any()) } returns 1
+
+        withTagWriteGrowing(file, grownBy = 138) {
+            withRestoredFile(file, infoSize = 400) { recordsDataSourceImpl.restoreBrokenRecord(101L) }
+        }
+
+        verify(exactly = 1) { mediaStoreIndexer.index(file) }
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_lets_the_restorer_clear_the_frame_index_of_a_plain_file() = runBlocking {
+        val file = givenBrokenRecordFile("plain.m4a", format = "m4a")
+        every { recordDao.updateRecord(any()) } returns 1
+
+        withRestoredFile(file, infoSize = 400, infoFormat = "m4a") { recordsDataSourceImpl.restoreBrokenRecord(101L) }
+
+        // The file restored is the recording itself, so nothing is left to rebuild from the index.
+        verify(exactly = 1) { brokenRecordRestorer.restoreFile(file.path, any(), any(), keepFrameIndex = false, recordId = 101L, matchFrameIndexByName = true) }
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_still_succeeds_when_the_tags_cannot_be_written() = runBlocking {
+        val file = givenBrokenRecordFile("untaggable.mp3")
+        val saved = slot<RecordEntity>()
+        every { recordDao.updateRecord(capture(saved)) } returns 1
+        val audioFileMock = mockk<AudioFile>(relaxed = true)
+        mockkStatic(AudioFileIO::class)
+        try {
+            every { AudioFileIO.read(file) } returns audioFileMock
+            every { audioFileMock.tagOrCreateAndSetDefault } returns mockk<Tag>(relaxed = true)
+            every { AudioFileIO.write(audioFileMock) } throws java.io.IOException("read-only file")
+
+            val result = withRestoredFile(file, infoSize = 400) {
+                recordsDataSourceImpl.restoreBrokenRecord(101L)
+            }
+
+            // The audio is back; losing the tags must not make the user think the recording is lost.
+            assertTrue(result)
+            assertEquals(12_000L, saved.captured.duration)
+            assertEquals(400L, saved.captured.size)
+        } finally {
+            unmockkStatic(AudioFileIO::class)
+        }
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_still_succeeds_when_preparing_the_tag_write_fails() = runBlocking {
+        // jaudiotagger's own failures are absorbed by the tag writer; this is what comes from around it.
+        val file = givenBrokenRecordFile("scratchless.mp3")
+        val saved = slot<RecordEntity>()
+        every { recordDao.updateRecord(capture(saved)) } returns 1
+        every { fileDataSource.getRewriteScratchDir(any()) } throws IllegalStateException("no scratch directory")
+
+        val result = withRestoredFile(file, infoSize = 400) {
+            recordsDataSourceImpl.restoreBrokenRecord(101L)
+        }
+
+        assertTrue(result)
+        assertEquals(12_000L, saved.captured.duration)
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_takes_the_sample_rate_from_the_file_for_other_formats() = runBlocking {
+        val file = givenBrokenRecordFile("broken.mp3", sampleRate = 32000)
+        val saved = slot<RecordEntity>()
+        every { recordDao.updateRecord(capture(saved)) } returns 1
+
+        val result = withRestoredFile(file, infoSize = 400, infoSampleRate = 44100) {
+            recordsDataSourceImpl.restoreBrokenRecord(101L)
+        }
+
+        assertTrue(result)
+        assertEquals(44100, saved.captured.sampleRate)
+    }
+
+    @Test
+    fun test_restoreBrokenRecord_leaves_a_file_it_could_not_restore_untagged_and_unscanned() = runBlocking {
+        val file = givenBrokenRecordFile("hopeless.mp3")
+
+        val result = withTagWriteGrowing(file, grownBy = 138) {
+            withRestoredFile(file, infoSize = 400, result = BrokenRecordRestorer.RestoreResult.Failed("no audio")) {
+                recordsDataSourceImpl.restoreBrokenRecord(101L)
+            }
+        }
+
+        assertFalse(result)
+        assertEquals("no tag was written", 400L, file.length())
+        verify(exactly = 0) { recordDao.updateRecord(any()) }
+        verify(exactly = 0) { mediaStoreIndexer.index(any()) }
+    }
 }
+
+/** The file class of the tag writers, mocked to make them report an outcome. */
+private const val RECORD_TAG_WRITER = "com.dimowner.audiorecorder.v2.audio.RecordTagWriterKt"
+
+/** The file name of `testRecordEntity` without extension, which a failed rename is rolled back to. */
+private const val FILE_BASE_NAME = "path"

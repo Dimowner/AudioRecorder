@@ -55,6 +55,8 @@ import com.dimowner.audiorecorder.v2.DefaultValues
 import com.dimowner.audiorecorder.v2.app.HomeActivity
 import com.dimowner.audiorecorder.v2.app.getNewRecordName
 import com.dimowner.audiorecorder.v2.data.FileDataSource
+import com.dimowner.audiorecorder.v2.data.MediaStoreIndexer
+import com.dimowner.audiorecorder.v2.data.migration.RecordsPublisher
 import com.dimowner.audiorecorder.v2.data.PrefsV2
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.data.model.AudioSource
@@ -139,6 +141,12 @@ class AudioRecordingService : Service() {
 
     @Inject
     lateinit var fileDataSource: FileDataSource
+
+    @Inject
+    lateinit var mediaStoreIndexer: MediaStoreIndexer
+
+    @Inject
+    lateinit var recordsPublisher: RecordsPublisher
 
     @Inject
     lateinit var prefs: PrefsV2
@@ -269,7 +277,7 @@ class AudioRecordingService : Service() {
                 if (useSystemAudio) {
                     createMediaProjection(intent)
                     if (mediaProjection == null) {
-                        // The recording falls back to the microphone, so drop the type it no
+                        // handleStartRecording() refuses the start, so drop the type it no
                         // longer backs rather than running as a projection service holding none.
                         startForegroundWithNotification(withMediaProjection = false)
                     }
@@ -419,9 +427,16 @@ class AudioRecordingService : Service() {
             // That is the same damage a force-kill leaves behind, so run it through the same
             // recovery before telling the user the recording is lost.
             val recordedRecordId = prefs.recordedRecordId
+            // Taken before the in-flight id is cleared, so the file is never up for publishing
+            // into a picked folder while it is still being repaired.
+            recordsPublisher.hold(recordedRecordId)
             prefs.recordedRecordId = -1
-            if (recordedRecordId < 0 || !recoverUnfinalizedRecord(recordedRecordId)) {
-                showRecorderError(exception)
+            try {
+                if (recordedRecordId < 0 || !recoverUnfinalizedRecord(recordedRecordId)) {
+                    showRecorderError(exception)
+                }
+            } finally {
+                recordsPublisher.release(recordedRecordId)
             }
             stopForegroundService()
             return
@@ -533,16 +548,17 @@ class AudioRecordingService : Service() {
      * Picks what this recording captures.
      *
      * System audio needs a projection granted for *this* start. Both entry points collect that
-     * consent before starting the service, so a missing projection here means the token could not
-     * be redeemed (it is single-use from Android 14) rather than a user choice. The recording
-     * falls back to the microphone instead of failing outright, and the stored preference is left
-     * alone so the next attempt still tries system audio.
+     * consent before starting the service, so a missing projection here means the consent step was
+     * skipped or the token could not be redeemed (it is single-use from Android 14). Returns
+     * `null` then, and the caller refuses to record: a microphone recording filed under a System
+     * Audio selection is worse than none, because the user only finds out once the file is
+     * useless. The stored preference is left alone so the next attempt still tries system audio.
      *
      * When a recording is split on [prefs].maxRecordingDurationMills the next part comes through
      * here again with no new intent; it reuses the same live projection, which stays valid until
      * the service releases it.
      */
-    private fun resolveAudioInput(): AudioInput {
+    private fun resolveAudioInput(): AudioInput? {
         val source = prefs.settingAudioSource
         if (!source.isSystemAudio) {
             return AudioInput.Mic(source.value)
@@ -555,8 +571,8 @@ class AudioRecordingService : Service() {
         }
         val projection = mediaProjection
         if (projection == null) {
-            Timber.w("System audio was selected but no MediaProjection was granted; using the mic")
-            return AudioInput.Mic(DefaultValues.DefaultAudioSource.value)
+            Timber.e("System audio was selected but no MediaProjection was granted")
+            return null
         }
         return AudioInput.SystemPlayback(projection)
     }
@@ -569,6 +585,23 @@ class AudioRecordingService : Service() {
     // - Start recording
     private suspend fun handleStartRecording(recordName: String): Long? {
         val audioInput = resolveAudioInput()
+        if (audioInput == null) {
+            startingAudioSource = AudioSource.SYSTEM_AUDIO.name.lowercase()
+            analyticsTracker.trackRecordingStartFailed(
+                buildRecordingStartFailure(
+                    reason = RecordingStartFailureReason.SYSTEM_AUDIO_UNAVAILABLE,
+                    format = prefs.settingRecordingFormat.value,
+                    sampleRate = prefs.settingSampleRate.value,
+                    bitrate = prefs.settingBitrate.value,
+                    channelCount = prefs.settingChannelCount.value,
+                )
+            )
+            emitEvent(AudioRecordingServiceEvent.ShowErrorSnack(
+                applicationContext.getString(R.string.msg_permission_system_audio_denied)
+            ))
+            stopForegroundService()
+            return null
+        }
         val rawFormat = prefs.settingRecordingFormat
         val format = if (rawFormat == RecordingFormat.ThreeGp && audioInput !is AudioInput.Mic) {
             prefs.settingRecordingFormat = DefaultValues.DefaultRecordingFormat
@@ -749,8 +782,8 @@ class AudioRecordingService : Service() {
     /**
      * Turns the consent result carried by [intent] into a live [MediaProjection].
      *
-     * Failing here is not fatal: [handleStartRecording] sees a null projection and records the
-     * microphone instead, which is better than refusing to record at all.
+     * Failing here leaves [mediaProjection] null, and [handleStartRecording] then reports that
+     * system audio could not be captured instead of recording the microphone.
      */
     private fun createMediaProjection(intent: Intent) {
         val data = intent.projectionDataExtra() ?: return
@@ -853,62 +886,78 @@ class AudioRecordingService : Service() {
         // - Move updated to recycle if requested to delete the record, otherwise set it as active record
         withContext(ioDispatcher) {
             val recordedRecordId = prefs.recordedRecordId
+            // Taken before the in-flight id is cleared, and released only once decoding has placed
+            // its own hold: until then the file is still read and rewritten by its path here, and
+            // must not be published into a picked folder.
+            recordsPublisher.hold(recordedRecordId)
             prefs.recordedRecordId = -1
-            if (recordedRecordId >= 0) {
-                val record = recordsDataSource.getRecord(recordedRecordId)
-                if (record != null) {
-                    val output = File(record.path)
-                    val info = AudioDecoder.readRecordInfo(output)
-                    output.writeTags(record.name, prefs.recordAuthorName)
-                    val recordUpdated = record.copy(
-                        durationMills = info.duration / 1000,
-                        format = info.format,
-                        size = info.size,
-                        sampleRate = info.sampleRate,
-                        channelCount = info.channelCount,
-                        bitrate = if (record.format.convertToRecordingFormat()?.hasBitrate == true) info.bitrate else 0,
-                        // Persist the full-session amplitude data captured during recording as
-                        // the initial waveform. Gives the UI an immediate waveform to display
-                        // while DecodeService runs in the background to produce the final version.
-                        amps = recordingFullDataBuffer.downsampleToIntArray(),
-                    )
-                    val success = recordsDataSource.updateRecord(recordUpdated)
-                    _recordingState.value = _recordingState.value.copy(
-                        recordingState = RecordingState.STOPPED,
-                    )
-                    if (success) {
-                        prefs.activeRecordId = recordedRecordId
-                        //Record saved successfully
-                        emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
-                            applicationContext.getString(R.string.msg_recording_saved_with_name, record.name)
+            try {
+                finalizeStoppedRecord(recordedRecordId, isNotMaxDurationHandling)
+            } finally {
+                recordsPublisher.release(recordedRecordId)
+            }
+        }
+    }
+
+    private suspend fun finalizeStoppedRecord(recordedRecordId: Long, isNotMaxDurationHandling: Boolean) {
+        if (recordedRecordId >= 0) {
+            val record = recordsDataSource.getRecord(recordedRecordId)
+            if (record != null) {
+                val output = File(record.path)
+                val info = AudioDecoder.readRecordInfo(output)
+                output.writeTags(record.name, prefs.recordAuthorName, fileDataSource.getRewriteScratchDir(output))
+                // Index only now: the file was an empty stub when it was created, and the
+                // duration and size other apps read come from whatever the last scan saw.
+                mediaStoreIndexer.index(output)
+                val recordUpdated = record.copy(
+                    durationMills = info.duration / 1000,
+                    format = info.format,
+                    // Not info.size: that was read before the tags were written, which can resize the file.
+                    size = output.length(),
+                    sampleRate = info.sampleRate,
+                    channelCount = info.channelCount,
+                    bitrate = if (record.format.convertToRecordingFormat()?.hasBitrate == true) info.bitrate else 0,
+                    // Persist the full-session amplitude data captured during recording as
+                    // the initial waveform. Gives the UI an immediate waveform to display
+                    // while DecodeService runs in the background to produce the final version.
+                    amps = recordingFullDataBuffer.downsampleToIntArray(),
+                )
+                val success = recordsDataSource.updateRecord(recordUpdated)
+                _recordingState.value = _recordingState.value.copy(
+                    recordingState = RecordingState.STOPPED,
+                )
+                if (success) {
+                    prefs.activeRecordId = recordedRecordId
+                    //Record saved successfully
+                    emitEvent(AudioRecordingServiceEvent.ShowInfoSnack(
+                        applicationContext.getString(R.string.msg_recording_saved_with_name, record.name)
+                    ))
+                    if (isNotMaxDurationHandling) {
+                        emitEvent(AudioRecordingServiceEvent.RecordingStopped(
+                            recordId = recordedRecordId,
+                            recordName = record.name,
                         ))
-                        if (isNotMaxDurationHandling) {
-                            emitEvent(AudioRecordingServiceEvent.RecordingStopped(
-                                recordId = recordedRecordId,
-                                recordName = record.name,
-                            ))
-                            decodeRecord(
-                                recordId = recordUpdated.id,
-                                path = recordUpdated.path,
-                                durationMills = recordUpdated.durationMills,
-                            )
-                        }
-                    } else {
-                        //Failed to save record
-                        emitEvent(AudioRecordingServiceEvent.ShowErrorSnack(
-                            applicationContext.getString(R.string.msg_save_recording_failed)
-                        ))
+                        decodeRecord(
+                            recordId = recordUpdated.id,
+                            path = recordUpdated.path,
+                            durationMills = recordUpdated.durationMills,
+                        )
                     }
                 } else {
-                   //Failed to save record
+                    //Failed to save record
                     emitEvent(AudioRecordingServiceEvent.ShowErrorSnack(
                         applicationContext.getString(R.string.msg_save_recording_failed)
                     ))
                 }
-                if (isNotMaxDurationHandling) {
-                    resetRecordedRecordPartCounter()
-                    stopForegroundService()
-                }
+            } else {
+               //Failed to save record
+                emitEvent(AudioRecordingServiceEvent.ShowErrorSnack(
+                    applicationContext.getString(R.string.msg_save_recording_failed)
+                ))
+            }
+            if (isNotMaxDurationHandling) {
+                resetRecordedRecordPartCounter()
+                stopForegroundService()
             }
         }
     }
@@ -1086,6 +1135,18 @@ class AudioRecordingService : Service() {
     }
 
     private suspend fun handleMaxDurationReachedInternal() {
+        // The saved part is renamed and queued for decoding below, both by its current path; it
+        // must not be published into a picked folder before decoding has placed its own hold.
+        val savedPartId = prefs.recordedRecordId
+        recordsPublisher.hold(savedPartId)
+        try {
+            saveAndContinueWithNextPart()
+        } finally {
+            recordsPublisher.release(savedPartId)
+        }
+    }
+
+    private suspend fun saveAndContinueWithNextPart() {
         // Save the current recording first
         handleRecordingStopped(isNotMaxDurationHandling = false)
 

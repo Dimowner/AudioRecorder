@@ -16,11 +16,9 @@
 package com.dimowner.audiorecorder.audio.player
 
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -37,15 +35,14 @@ import com.dimowner.audiorecorder.v2.analytics.ANALYTICS_VALUE_UNKNOWN_NUMBER
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsTracker
 import com.dimowner.audiorecorder.v2.analytics.PlaybackStartFailure
 import com.dimowner.audiorecorder.v2.analytics.PlaybackStartFailureReason
+import com.dimowner.audiorecorder.v2.analytics.playbackFormat
+import com.dimowner.audiorecorder.v2.data.toPlayableUri
 import timber.log.Timber
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Uri scheme of a record stored as a plain file path. */
 private const val SCHEME_FILE = "file"
-
-/** Longest string still treated as a file extension when reporting a failed playback. */
-private const val MAX_EXTENSION_LENGTH = 5
 
 /**
  * [PlayerContractNew.Player] backed by ExoPlayer.
@@ -313,16 +310,6 @@ class ExoAudioPlayer(
 	override fun getPlaybackSpeed(): Float = playbackSpeed
 
 	/**
-	 * Records created before the SAF support store an absolute file path, the ones created in a
-	 * user picked folder store a `content://` uri. Both arrive here as a plain string.
-	 */
-	private fun String.toPlayableUri(): Uri? {
-		if (isEmpty()) return null
-		val uri = toUri()
-		return if (uri.scheme == null) Uri.fromFile(File(this)) else uri
-	}
-
-	/**
 	 * Reports a playback that never started, together with what can be told about its source.
 	 *
 	 * The file is stat-ed here, on the player (main) thread. That is a single stat on an error
@@ -352,19 +339,6 @@ class ExoAudioPlayer(
 				error = error,
 			)
 		)
-	}
-
-	/**
-	 * Lowercase extension of the source, so failures can be told apart per format. Anything that
-	 * does not look like an extension (a name with a dot in it, no dot at all) is not reported.
-	 */
-	private fun String?.playbackFormat(): String {
-		val extension = this?.substringAfterLast('/')?.substringAfterLast('.', "").orEmpty().lowercase()
-		return if (extension.isNotEmpty() && extension.length <= MAX_EXTENSION_LENGTH) {
-			extension
-		} else {
-			ANALYTICS_VALUE_NONE
-		}
 	}
 
 	/**

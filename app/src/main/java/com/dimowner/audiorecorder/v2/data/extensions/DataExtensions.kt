@@ -29,10 +29,37 @@ fun SortOrder.toRecordsSortColumnName(): String {
     }
 }
 
-fun checkForLostRecords(records: List<Record>): List<Record> {
-    return records.filter { !isFileExists(it.path) }
+/**
+ * Records whose file is gone. [exists] decides per `Record.path`; pass
+ * [com.dimowner.audiorecorder.v2.data.FileDataSource.isRecordFileExists] wherever records may live
+ * in a user-picked folder, whose paths are document Uris a plain file check cannot see.
+ */
+fun checkForLostRecords(
+    records: List<Record>,
+    exists: (path: String) -> Boolean = ::isFileExists,
+): List<Record> {
+    return records.filter { !exists(it.path) }
 }
 
-fun Record.isLostRecord(): Boolean {
-    return !isFileExists(this.path)
+/**
+ * Ids of the records to offer in the lost-records dialog: those of [loaded] whose path is in
+ * [missingPaths], and the [pendingIds] an earlier check of the whole library found.
+ *
+ * A pending id that is among [loaded] is decided by what was just seen. That look is newer than
+ * the one the id came from, so a file that is there now, put back or never really gone, is not
+ * offered as lost.
+ */
+fun lostRecordIdsToOffer(
+    loaded: List<Record>,
+    missingPaths: Set<String>,
+    pendingIds: List<Long>,
+): List<Long> {
+    val loadedIds = loaded.mapTo(HashSet()) { it.id }
+    val loadedLostIds = checkForLostRecords(loaded) { path -> path !in missingPaths }.map { it.id }
+    return (loadedLostIds + pendingIds.filter { it !in loadedIds }).distinct()
+}
+
+/** Whether this record's file is gone; see [checkForLostRecords] for [exists]. */
+fun Record.isLostRecord(exists: (path: String) -> Boolean = ::isFileExists): Boolean {
+    return !exists(this.path)
 }

@@ -17,12 +17,14 @@
 package com.dimowner.audiorecorder.v2.app.settings
 
 import android.os.Parcelable
+import com.dimowner.audiorecorder.v2.data.migration.StorageMoveStatus
 import com.dimowner.audiorecorder.v2.data.model.AudioSource
 import com.dimowner.audiorecorder.v2.data.model.BitRate
 import com.dimowner.audiorecorder.v2.data.model.ChannelCount
 import com.dimowner.audiorecorder.v2.data.model.NameFormat
 import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SampleRate
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
 import kotlinx.parcelize.Parcelize
 
 @Parcelize
@@ -45,6 +47,25 @@ data class SettingsState(
     val appName: String,
     val appVersion: String,
     val maxRecordingDurationMinutes: Int,
+    /** Where recordings are written; see [com.dimowner.audiorecorder.v2.data.PrefsV2.storageLocation]. */
+    val storageLocation: StorageLocation,
+    /** Folder picked for [StorageLocation.CustomFolder], as a tree Uri; null if none ever was. */
+    val customFolderUri: String? = null,
+    /** How the picked folder is shown to the user; null when its name cannot be read. */
+    val customFolderLabel: String? = null,
+    /**
+     * False when [StorageLocation.CustomFolder] is selected but the folder cannot be written to —
+     * access revoked, SD card removed. Recordings then stay in the app folder until it is back.
+     */
+    val isCustomFolderReachable: Boolean = true,
+    /**
+     * Why the shared Recordings folder cannot be used right now while [StorageLocation.PublicRecordings]
+     * is selected, or null when it works or another location is selected. Recordings are then kept
+     * in the app folder and moved into the shared folder once it works again.
+     */
+    val sharedFolderProblem: SharedFolderProblem? = null,
+    /** Whether the move into [storageLocation] left recordings behind; shown with "Try again". */
+    val storageMoveStatus: StorageMoveStatus = StorageMoveStatus.Ok,
     // Audio source selection
     val selectedAudioSource: AudioSource = AudioSource.MIC,
     val audioSourceOptions: List<AudioSource> = AudioSource.entries,
@@ -75,3 +96,12 @@ data class NameFormatItem(
     val nameFormat: NameFormat,
     val nameText: String,
 ) : Parcelable
+
+/** See [SettingsState.sharedFolderProblem]. */
+enum class SharedFolderProblem {
+    /** Up to API 29: `WRITE_EXTERNAL_STORAGE` is not granted. The user can grant it. */
+    PermissionNeeded,
+
+    /** The folder cannot be written for another reason: disk full, folder broken. */
+    Unavailable,
+}

@@ -302,8 +302,13 @@ fun ScrollableTitleBarPreview() {
 }
 
 @Composable
-fun InfoItem(label: String, value: String) {
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+fun InfoItem(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        horizontalAlignment = Alignment.Start,
+    ) {
         Text(
             modifier = Modifier
                 .padding(16.dp, 8.dp, 16.dp, 2.dp)
@@ -320,7 +325,11 @@ fun InfoItem(label: String, value: String) {
                 .wrapContentWidth()
                 .wrapContentHeight(),
             text = value,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (onClick != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             fontSize = 20.sp,
             fontWeight = FontWeight.Normal
         )

@@ -88,7 +88,11 @@ class LocalRepositoryRoomImplTest {
             recordDao,
             fileRepository,
             prefs,
-            BackgroundQueue("LoadingTasks")
+            BackgroundQueue("LoadingTasks"),
+            // V2's RecordsTrash renames the file back as well; these tests only look at the rows.
+            { entity -> recordDao.markRecordRestored(entity.id, entity.path, entity.path, Long.MAX_VALUE) == 1 },
+            // V2's FileDataSource in the app; these tests use plain files only.
+            ::missingFiles,
         )
         repository.open()
 
@@ -666,7 +670,11 @@ class LocalRepositoryRoomImplTest {
             recordDao,
             fileRepository,
             prefs,
-            BackgroundQueue("LoadingTasks")
+            BackgroundQueue("LoadingTasks"),
+            // V2's RecordsTrash renames the file back as well; these tests only look at the rows.
+            { entity -> recordDao.markRecordRestored(entity.id, entity.path, entity.path, Long.MAX_VALUE) == 1 },
+            // V2's FileDataSource in the app; these tests use plain files only.
+            ::missingFiles,
         )
 
         val id = 101
@@ -795,10 +803,10 @@ class LocalRepositoryRoomImplTest {
     @Test
     fun getInstance_returnsSameInstance() {
         val instance1 = LocalRepositoryRoomImpl.getInstance(
-            recordDao, fileRepository, prefs,  BackgroundQueue("LoadingTasks")
+            recordDao, fileRepository, prefs, BackgroundQueue("LoadingTasks"), { false }, ::missingFiles
         )
         val instance2 = LocalRepositoryRoomImpl.getInstance(
-            recordDao, fileRepository, prefs,  BackgroundQueue("LoadingTasks")
+            recordDao, fileRepository, prefs, BackgroundQueue("LoadingTasks"), { false }, ::missingFiles
         )
 
         assertTrue(instance1 === instance2)
@@ -807,11 +815,11 @@ class LocalRepositoryRoomImplTest {
     @Test
     fun clearInstance_allowsNewInstanceCreation() {
         val instance1 = LocalRepositoryRoomImpl.getInstance(
-            recordDao, fileRepository, prefs,  BackgroundQueue("LoadingTasks")
+            recordDao, fileRepository, prefs, BackgroundQueue("LoadingTasks"), { false }, ::missingFiles
         )
         LocalRepositoryRoomImpl.clearInstance()
         val instance2 = LocalRepositoryRoomImpl.getInstance(
-            recordDao, fileRepository, prefs,  BackgroundQueue("LoadingTasks")
+            recordDao, fileRepository, prefs, BackgroundQueue("LoadingTasks"), { false }, ::missingFiles
         )
 
         // After clearing, a new instance should be created
@@ -871,4 +879,7 @@ class LocalRepositoryRoomImplTest {
 
         assertFalse(result)
     }
+
+    private fun missingFiles(paths: Collection<String>): Set<String> =
+        paths.filterNotTo(HashSet()) { File(it).exists() }
 }

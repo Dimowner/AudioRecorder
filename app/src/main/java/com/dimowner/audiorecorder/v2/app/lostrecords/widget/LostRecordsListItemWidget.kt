@@ -21,119 +21,93 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.DeviceFontFamilyName
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dimowner.audiorecorder.R
-import com.dimowner.audiorecorder.v2.app.DeleteDialog
+import com.dimowner.audiorecorder.v2.app.ConfirmationAlertDialog
 
+/**
+ * A recording whose audio file is gone. "Remove" takes only its entry out of the app's list, so it
+ * is worded and confirmed as removing from the list, not as deleting.
+ */
 @Composable
 fun LostRecordsListItemWidget(
     name: String,
+    date: String,
     duration: String,
     size: String,
     path: String,
     onClickItem: () -> Unit,
     onClickDelete: () -> Unit,
 ) {
-    val showDeleteDialog = remember { mutableStateOf(false) }
+    val showRemoveDialog = remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .clickable { onClickItem() }
             .fillMaxWidth()
-            .wrapContentHeight(),
+            .padding(16.dp, 12.dp, 16.dp, 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = Modifier
-                .padding(12.dp, 8.dp, 0.dp, 8.dp)
                 .weight(1f)
-                .wrapContentHeight(),
-            horizontalAlignment = Alignment.Start
+                .padding(end = 8.dp),
         ) {
             Text(
-                modifier = Modifier
-                    .padding(0.dp, 0.dp, 0.dp, 2.dp)
-                    .wrapContentWidth()
-                    .wrapContentHeight(),
                 text = name,
                 color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                modifier = Modifier
-                    .padding(0.dp, 2.dp)
-                    .wrapContentWidth()
-                    .wrapContentHeight(),
-                text = "${stringResource(R.string.rec_duration)} $duration ${stringResource(R.string.rec_size)} $size",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge,
-                fontFamily = FontFamily(
-                    Font(
-                        DeviceFontFamilyName("sans-serif"),
-                        weight = FontWeight.Light
-                    )
-                ),
-            )
-            Text(
-                modifier = Modifier
-                    .padding(0.dp, 2.dp, 0.dp, 0.dp)
-                    .fillMaxWidth()
-                    .wrapContentHeight(),
-                text = path,
+                modifier = Modifier.padding(top = 2.dp),
+                text = listOf(date, duration, size).filter { it.isNotBlank() }.joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily(
-                    Font(
-                        DeviceFontFamilyName("sans-serif"),
-                        weight = FontWeight.Light
-                    )
-                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                modifier = Modifier.padding(top = 2.dp),
+                text = stringResource(R.string.lost_records_last_location, path),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Button(
-            modifier = Modifier
-                .padding(4.dp)
-                .wrapContentSize(),
-            onClick = { showDeleteDialog.value = true }
-        ) {
-            Text(
-                text = stringResource(id = R.string.delete),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Light,
-            )
+        OutlinedButton(onClick = { showRemoveDialog.value = true }) {
+            Text(text = stringResource(id = R.string.btn_remove))
         }
-        if (showDeleteDialog.value) {
-            DeleteDialog(
-                dialogText = stringResource(id = R.string.delete_record, name),
-                onAcceptClick = {
-                    onClickDelete()
-                    showDeleteDialog.value = false
-                },
-                onDismissClick = {
-                    showDeleteDialog.value = false
-                },
-            )
-        }
+    }
+    if (showRemoveDialog.value) {
+        ConfirmationAlertDialog(
+            onDismissRequest = { showRemoveDialog.value = false },
+            onConfirmation = {
+                onClickDelete()
+                showRemoveDialog.value = false
+            },
+            dialogTitle = stringResource(id = R.string.lost_records_remove_title),
+            dialogText = stringResource(id = R.string.lost_records_remove_one, name),
+            painter = rememberVectorPainter(Icons.Outlined.RemoveCircleOutline),
+            positiveButton = stringResource(id = R.string.btn_remove),
+            negativeButton = stringResource(id = R.string.btn_cancel),
+        )
     }
 }
 
@@ -142,9 +116,10 @@ fun LostRecordsListItemWidget(
 fun LostRecordsListItemWidgetPreview() {
     LostRecordsListItemWidget(
         name = "Recording 001",
+        date = "11/3/26, 2:22 PM",
         duration = "5:21",
-        size = "3.50Mb",
-        path = "/storage/emulated/0/AudioRecorder/Recording_001.m4a",
+        size = "3.50 MB",
+        path = "Music/AudioRecorder/Recording_001.m4a",
         onClickItem = {},
         onClickDelete = {}
     )

@@ -39,12 +39,23 @@ import java.util.Date
  * to distinguish active records from trashed ones (matching the v2 app approach).
  *
  * Soft-delete: [deleteRecord] sets `isMovedToRecycle = true` instead of moving data
- * between tables. No file renaming is performed on delete/restore — the file stays in place.
+ * between tables. The file is not renamed on delete; V2's
+ * [com.dimowner.audiorecorder.v2.data.RecordsTrash] hides it at the next app start.
+ * Restore goes through [restoreTrashedRecord], so a file V2 already hid gets its name back.
+ *
+ * @param restoreTrashedRecord takes a trashed record out of the trash, renaming its file back
+ * from its hidden `.trash-` name; false when it could not. V2's `RecordsTrash.restore` in the app.
+ * @param findMissingRecordFiles those of the given record paths whose recording is gone. V2's
+ * `FileDataSource.findMissingRecordFiles` in the app: a record in a folder the user picked has a
+ * `content://` path, which `File.exists` always calls missing, and V1's lost-records screen offers
+ * to delete every record it is told is lost.
  */
 class LocalRepositoryRoomImpl(
     private val recordDao: RecordDao,
     private val fileRepository: FileRepository,
     private val prefs: Prefs,
+    private val restoreTrashedRecord: (RecordEntity) -> Boolean,
+    private val findMissingRecordFiles: (Collection<String>) -> Set<String>,
 ) : LocalRepository {
 
     @Volatile
@@ -229,17 +240,15 @@ class LocalRepositoryRoomImpl(
     }
 
     /**
-     * Restores a record from trash by clearing `isMovedToRecycle`.
-     * No file renaming is performed — the file is assumed to still be in its original location.
+     * Restores a record from trash: clears `isMovedToRecycle` and, when V2 already hid the file
+     * under its `.trash-` name, renames it back and re-points the row. Only clearing the flag
+     * would leave a restored recording invisible to other apps for good.
      */
     @Throws(FailedToRestoreRecord::class)
     override fun restoreFromTrash(id: Int) {
         val entity = recordDao.getTrashRecordById(id.toLong())
             ?: throw FailedToRestoreRecord()
-        val updated = recordDao.updateRecord(
-            entity.copy(isMovedToRecycle = false, removed = Long.MAX_VALUE)
-        )
-        if (updated <= 0) {
+        if (!restoreTrashedRecord(entity)) {
             throw FailedToRestoreRecord()
         }
     }
@@ -280,7 +289,9 @@ class LocalRepositoryRoomImpl(
     // ── Private helpers ─────────────────────────────────────────────────
 
     private fun checkForLostRecords(list: List<Record>) {
-        val lost = list.filter { !File(it.path).exists() }
+        if (list.isEmpty()) return
+        val missing = findMissingRecordFiles(list.map { it.path })
+        val lost = list.filter { it.path in missing }
         if (lost.isNotEmpty()) {
             onLostRecordsListener?.onLostRecords(lost)
         }
@@ -298,9 +309,13 @@ class LocalRepositoryRoomImpl(
             fileRepository: FileRepository,
             prefs: Prefs,
             loadingTasks: BackgroundQueue,
+            restoreTrashedRecord: (RecordEntity) -> Boolean,
+            findMissingRecordFiles: (Collection<String>) -> Set<String>,
         ): LocalRepositoryRoomImpl {
             return instance ?: synchronized(this) {
-                instance ?: LocalRepositoryRoomImpl(recordDao, fileRepository, prefs).also {
+                instance ?: LocalRepositoryRoomImpl(
+                    recordDao, fileRepository, prefs, restoreTrashedRecord, findMissingRecordFiles
+                ).also {
                     instance = it
                     loadingTasks.postRunnable {
                         it.removeOutdatedTrashRecords()

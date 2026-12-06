@@ -64,6 +64,7 @@ import com.dimowner.audiorecorder.v2.data.model.ChannelCount
 import com.dimowner.audiorecorder.v2.data.model.NameFormat
 import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SampleRate
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
 import timber.log.Timber
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -319,6 +320,7 @@ fun WelcomeSetupSettingsScreenPreview() {
         appName = "App Name",
         appVersion = "1.0.0",
         maxRecordingDurationMinutes = 120,
+        storageLocation = StorageLocation.PublicRecordings,
         recordAuthorName = "Author"
     ), {})
 }
