@@ -22,6 +22,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
@@ -69,15 +70,24 @@ import com.dimowner.audiorecorder.v2.audio.RecordingServiceState
 import com.dimowner.audiorecorder.v2.audio.RecordingState
 import com.dimowner.audiorecorder.v2.audio.readDescription
 import com.dimowner.audiorecorder.v2.data.FileDataSource
+import com.dimowner.audiorecorder.v2.data.LostRecordsCheck
+import com.dimowner.audiorecorder.v2.data.MediaStoreIndexer
 import com.dimowner.audiorecorder.v2.data.PrefsV2
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.data.extensions.isLostRecord
 import com.dimowner.audiorecorder.v2.data.extensions.copyFile
+import com.dimowner.audiorecorder.v2.data.extensions.hasSharedAudioReadPermission
+import com.dimowner.audiorecorder.v2.data.extensions.isOpenedBySharedAudioReadPermission
+import com.dimowner.audiorecorder.v2.data.extensions.recordFileBaseName
 import com.dimowner.audiorecorder.v2.data.model.AudioSource
 import com.dimowner.audiorecorder.v2.data.model.PlaybackSpeed
 import com.dimowner.audiorecorder.v2.data.model.Record
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsTracker
 import com.dimowner.audiorecorder.v2.data.model.isSystemAudioCaptureSupported
+import com.dimowner.audiorecorder.v2.analytics.PlaybackStartFailure
+import com.dimowner.audiorecorder.v2.analytics.PlaybackStartFailureReason
+import com.dimowner.audiorecorder.v2.analytics.RecordReadPermissionOutcome
+import com.dimowner.audiorecorder.v2.analytics.playbackFormat
 import com.dimowner.audiorecorder.v2.di.qualifiers.IoDispatcher
 import com.dimowner.audiorecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -101,10 +111,12 @@ private const val RECORDING_PROGRESS_UPDATE_INTERVAL = 1000L //mills.
 class HomeViewModel @Inject constructor(
     private val recordsDataSource: RecordsDataSource,
     private val fileDataSource: FileDataSource,
+    private val mediaStoreIndexer: MediaStoreIndexer,
     private val prefs: PrefsV2,
     private val audioPlayer: PlayerContractNew.Player,
     private val audioManagerHelper: AudioManagerHelper,
     private val analyticsTracker: AnalyticsTracker,
+    private val lostRecordsCheck: LostRecordsCheck,
     @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationContext context: Context,
@@ -622,10 +634,10 @@ class HomeViewModel @Inject constructor(
         val context: Context = getApplication<Application>().applicationContext
         val record = recordsDataSource.getRecord(prefs.recordedRecordId)
         record?.let {
-            val file = File(record.path)
+            val size = fileDataSource.getRecordFileSize(record.path)
             withContext(mainDispatcher) {
                 _state.value = _state.value.copy(
-                    recordInfo = record.copy(size = file.length()).toInfoCombinedText(context)
+                    recordInfo = record.copy(size = size).toInfoCombinedText(context)
                 )
             }
         }
@@ -635,12 +647,17 @@ class HomeViewModel @Inject constructor(
         val context: Context = getApplication<Application>().applicationContext
         val activeRecord = recordsDataSource.getActiveRecord()
         if (activeRecord != null) {
-            val lostRecord = if (activeRecord.isLostRecord()) {
-                activeRecord
-            } else {
-                null
-            }
+            val isLost = activeRecord.isLostRecord(fileDataSource::isRecordFileExists)
             withContext(mainDispatcher) {
+                // Not again once dismissed until the next app start: this runs on every change to
+                // the active record, and the dialog each time was a nuisance. Decided here, on the
+                // main thread, so a dismissal made while this refresh was on its way is not undone,
+                // and a dialog handlePlayClick has just opened for this record is kept: a tap on a
+                // row on the Records screen runs both at once.
+                val isNotDismissed = lostRecordsCheck.notDismissed(listOf(activeRecord.id)).isNotEmpty()
+                val isShownForIt = _state.value.showLostRecordsDialog &&
+                        _state.value.lostRecord?.id == activeRecord.id
+                val lostRecord = if (isLost && (isNotDismissed || isShownForIt)) activeRecord else null
                 _state.value = _state.value.copy(
                     waveformState = _state.value.waveformState.copy(
                         widthScale = calculateScale(
@@ -797,6 +814,8 @@ class HomeViewModel @Inject constructor(
                     requireFreeSpaceForImport(sourceDocument.length())
                     newFile = fileDataSource.createRecordFile(name)
                     if (fileDescriptor != null && copyFile(fileDescriptor, newFile)) {
+                        // An imported file is new to the records directory like any recording is.
+                        mediaStoreIndexer.index(newFile)
                         val info = AudioDecoder.readRecordInfo(newFile)
                         val importedDescription = newFile.readDescription()
 
@@ -956,16 +975,20 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun performRenameActiveRecord(newName: String, activeRecord: Record) {
-        val currentFile = File(activeRecord.path)
+        val currentFileName = fileDataSource.getRecordFileName(activeRecord.path) ?: activeRecord.name
+        val currentBaseName = currentFileName.substringBeforeLast('.')
+        // The file name the rename gives, see RecordsDataSource.renameRecord.
+        val fileBaseName = recordFileBaseName(newName)
         // Skip rename if the name hasn't changed
-        if (currentFile.nameWithoutExtension == newName) {
+        if (newName == activeRecord.name && fileBaseName == currentBaseName) {
             showLoadingProgress(false)
             return
         }
-        // Check if a file with the new name already exists on disk
-        val extension = currentFile.extension
-        val targetFile = File(currentFile.parentFile, "$newName.$extension")
-        if (targetFile.exists() && currentFile.nameWithoutExtension != newName) {
+        // Check if a file with the new name already exists on disk. A name that keeps the file
+        // name (one that differs only in characters a file cannot hold) is not taken.
+        val extension = currentFileName.substringAfterLast('.', missingDelimiterValue = "")
+        val targetName = if (extension.isEmpty()) fileBaseName else "$fileBaseName.$extension"
+        if (fileBaseName != currentBaseName && fileDataSource.isRecordFileNameTaken(activeRecord.path, targetName)) {
             val context: Context = getApplication<Application>().applicationContext
             emitEvent(
                 HomeScreenEvent.ShowErrorSnack(
@@ -974,12 +997,18 @@ class HomeViewModel @Inject constructor(
             )
             showLoadingProgress(false)
             return
-        } else {
-            recordsDataSource.renameRecord(activeRecord, newName)
+        } else if (recordsDataSource.renameRecord(activeRecord, newName)) {
             val context: Context = getApplication<Application>().applicationContext
             emitEvent(
                 HomeScreenEvent.ShowInfoSnack(
                     context.getString(R.string.msg_record_renamed, newName)
+                )
+            )
+        } else {
+            val context: Context = getApplication<Application>().applicationContext
+            emitEvent(
+                HomeScreenEvent.ShowErrorSnack(
+                    context.getString(R.string.error_failed_to_rename)
                 )
             )
         }
@@ -1147,7 +1176,41 @@ class HomeViewModel @Inject constructor(
     suspend fun handlePlayClick() {
         if (!audioPlayer.isPlaying()) {
             val activeRecord = recordsDataSource.getActiveRecord()
-            if (activeRecord != null) {
+            if (activeRecord != null && !fileDataSource.isRecordFileExists(activeRecord.path)) {
+                // The player would fail on a missing file without a word, and the app would look
+                // broken. The user asked for this recording, so say why it does not play even if
+                // they dismissed the dialog for it before.
+                withContext(mainDispatcher) {
+                    _state.value = _state.value.copy(
+                        showLostRecordsDialog = true,
+                        lostRecord = activeRecord,
+                    )
+                }
+            } else if (activeRecord != null && fileDataSource.isRecordFolderUnreachable(activeRecord.path)) {
+                // Not lost, so no lost-records dialog, but the player would fail on it just the same.
+                // State, not an event: the Records screen plays through this view model too.
+                withContext(mainDispatcher) {
+                    _state.value = _state.value.copy(showRecordFolderUnreachable = true)
+                }
+            } else if (activeRecord != null && fileDataSource.isRecordFileReadDenied(activeRecord.path)) {
+                // The file is there but the app does not own it any more, e.g. renamed in a file
+                // manager, and the player would fail on it with ERROR_CODE_IO_NO_PERMISSION. The
+                // read permission opens it if it covers the file's type, which READ_MEDIA_AUDIO
+                // does not for a .3gp; with it held already, nothing the app can do will.
+                val readAccess = if (
+                    !hasSharedAudioReadPermission(getApplication<Application>()) &&
+                    isOpenedBySharedAudioReadPermission(File(activeRecord.path).name)
+                ) {
+                    RecordReadAccess.PERMISSION_NEEDED
+                } else {
+                    RecordReadAccess.DENIED
+                }
+                Timber.w("Record %d cannot be opened for playback: %s", activeRecord.id, readAccess)
+                trackRecordReadDenied(activeRecord.path, readAccess)
+                withContext(mainDispatcher) {
+                    _state.value = _state.value.copy(recordReadAccess = readAccess)
+                }
+            } else if (activeRecord != null) {
                 withContext(mainDispatcher) {
                     //Start playback in Audio Playback Service
                     val context: Context = getApplication<Application>().applicationContext
@@ -1161,6 +1224,62 @@ class HomeViewModel @Inject constructor(
             }
         } else {
             Timber.e("Playback did not started because already playing")
+        }
+    }
+
+    /**
+     * Counts a play stopped before the player because the app may not open the file at [path], in
+     * `playback_start_failed` with the failures the player reports: it would have failed on it with
+     * `ERROR_CODE_IO_NO_PERMISSION`, and that count must not drop just because the app now catches
+     * it first. Runs on the IO dispatcher (a stat).
+     */
+    private fun trackRecordReadDenied(path: String, readAccess: RecordReadAccess) {
+        analyticsTracker.trackPlaybackStartFailed(
+            PlaybackStartFailure(
+                reason = when (readAccess) {
+                    RecordReadAccess.PERMISSION_NEEDED -> PlaybackStartFailureReason.READ_PERMISSION_NEEDED
+                    RecordReadAccess.DENIED,
+                    RecordReadAccess.PERMISSION_REFUSED -> PlaybackStartFailureReason.READ_ACCESS_DENIED
+                },
+                format = path.playbackFormat(),
+                uriScheme = ContentResolver.SCHEME_FILE,
+                fileExists = true,
+                fileSizeBytes = File(path).length(),
+            )
+        )
+    }
+
+    /**
+     * The answer to the read permission asked for [HomeScreenState.recordReadAccess]. Granted, the
+     * record is played, as the tap that asked for it would have been. Refused without the system
+     * showing its dialog, the screen offers the app's page in system settings, the only place left
+     * to grant it ([RecordReadAccess.PERMISSION_REFUSED]). That is told apart from a refusal made in
+     * the dialog by whether the system would show a rationale before and after the request, false
+     * both times when it refuses on its own; but also before the first request, hence
+     * [PrefsV2.isSharedAudioReadPermissionRequested]. A refusal made for good in the dialog just
+     * shown is not answered with Settings: the user has just said no, and the next tap offers it.
+     */
+    private fun handleRecordReadPermissionResult(result: HomeScreenAction.RecordReadPermissionResult) {
+        val wasAskedBefore = prefs.isSharedAudioReadPermissionRequested
+        prefs.isSharedAudioReadPermissionRequested = true
+        val outcome = when {
+            result.isGranted -> RecordReadPermissionOutcome.GRANTED
+            wasAskedBefore && !result.couldAskBefore && !result.couldAskAfter ->
+                RecordReadPermissionOutcome.REFUSED_FOR_GOOD
+            else -> RecordReadPermissionOutcome.REFUSED
+        }
+        _state.value = _state.value.copy(
+            recordReadAccess = if (outcome == RecordReadPermissionOutcome.REFUSED_FOR_GOOD) {
+                RecordReadAccess.PERMISSION_REFUSED
+            } else {
+                null
+            }
+        )
+        viewModelScope.launch(ioDispatcher) {
+            // The record the request was for: Play and the Records screen play the active record.
+            val format = recordsDataSource.getActiveRecord()?.path.playbackFormat()
+            analyticsTracker.trackRecordReadPermissionAnswered(outcome, format)
+            if (result.isGranted) handlePlayClick()
         }
     }
 
@@ -1346,6 +1465,14 @@ class HomeViewModel @Inject constructor(
                 }
             }
             HomeScreenAction.DismissLostRecordsDialog -> dismissLostRecordsDialog()
+            HomeScreenAction.ReviewLostRecords -> reviewLostRecords()
+            HomeScreenAction.RecordFolderUnreachableShown -> {
+                _state.value = _state.value.copy(showRecordFolderUnreachable = false)
+            }
+            HomeScreenAction.RecordReadAccessShown -> {
+                _state.value = _state.value.copy(recordReadAccess = null)
+            }
+            is HomeScreenAction.RecordReadPermissionResult -> handleRecordReadPermissionResult(action)
             is HomeScreenAction.DismissRenameAfterRecordingDialog -> {
                 dismissRenameAfterRecordingDialog(action.dontAskAgain)
             }
@@ -1371,7 +1498,14 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** The user chose to look at the lost active record: hands it to the lost-records screen. */
+    private fun reviewLostRecords() {
+        _state.value.lostRecord?.let { lostRecordsCheck.review(listOf(it.id)) }
+        dismissLostRecordsDialog()
+    }
+
     private fun dismissLostRecordsDialog() {
+        _state.value.lostRecord?.let { lostRecordsCheck.dismiss(listOf(it.id)) }
         _state.value = _state.value.copy(
             showLostRecordsDialog = false,
             lostRecord = null
@@ -1434,9 +1568,8 @@ class HomeViewModel @Inject constructor(
                 restoredRecord?.let {
                     decodeRecord(it.id, it.path, it.durationMills)
                 }
-                showInfoMessage(
-                    context.getString(R.string.msg_broken_record_restored, brokenRecord.name)
-                )
+                clearInterruptedRecordingId(brokenRecord.id)
+                showInfoMessage(R.string.msg_broken_record_restored, brokenRecord.name)
             } else {
                 analyticsTracker.trackBrokenRecordRestoreFailed(format = brokenRecord.format)
                 withContext(mainDispatcher) {
@@ -1445,6 +1578,20 @@ class HomeViewModel @Inject constructor(
                 handleError(context.getString(R.string.error_broken_record_restore_failed))
             }
         }
+    }
+
+    /**
+     * Forgets the recording a crash interrupted, now that it is restored. Its id stays in the
+     * preferences after a crash, and while it does the storage migration and publishing keep
+     * deferring the file as if it were still being written, until some other recording is made.
+     *
+     * Called only after decoding has been requested, which holds the file from then on: clearing it
+     * earlier would leave a gap in which the file could be moved. And only while the id is still
+     * this record's, so a recording started meanwhile keeps its own; the check and the clear are
+     * one step, so one started between them keeps it too.
+     */
+    internal fun clearInterruptedRecordingId(restoredRecordId: Long) {
+        prefs.clearRecordedRecordIdIf(restoredRecordId)
     }
 
     private fun dismissBrokenRecordDialog() {
@@ -1547,6 +1694,17 @@ data class HomeScreenState(
     // Lost records
     val showLostRecordsDialog: Boolean = false,
     val lostRecord: Record? = null,
+    /**
+     * Play was asked for a record whose picked folder cannot be reached. Shown once by whichever
+     * screen is up, which then reports it with [HomeScreenAction.RecordFolderUnreachableShown].
+     */
+    val showRecordFolderUnreachable: Boolean = false,
+    /**
+     * Play was asked for a record whose file the app may not open, see [RecordReadAccess]. Taken
+     * up by whichever screen is up, which then reports [HomeScreenAction.RecordReadAccessShown] or,
+     * once it has asked for the permission, [HomeScreenAction.RecordReadPermissionResult].
+     */
+    val recordReadAccess: RecordReadAccess? = null,
     // Keep screen on during recording
     val keepScreenOn: Boolean = false,
     // Show rename dialog after recording stopped
@@ -1608,6 +1766,20 @@ sealed class HomeScreenAction {
     data class SelectBluetoothDevice(val device: BluetoothDeviceInfo?) : HomeScreenAction()
     data class SetAlwaysUseBluetoothMic(val enabled: Boolean) : HomeScreenAction()
     data object DismissLostRecordsDialog : HomeScreenAction()
+    data object ReviewLostRecords : HomeScreenAction()
+    data object RecordFolderUnreachableShown : HomeScreenAction()
+    /** [HomeScreenState.recordReadAccess] was shown, or its dialog closed without asking. */
+    data object RecordReadAccessShown : HomeScreenAction()
+    /**
+     * The answer to the read permission asked for [HomeScreenState.recordReadAccess].
+     * [couldAskBefore] and [couldAskAfter] are what `shouldShowRequestPermissionRationale` said
+     * right before the request and right after its answer.
+     */
+    data class RecordReadPermissionResult(
+        val isGranted: Boolean,
+        val couldAskBefore: Boolean = false,
+        val couldAskAfter: Boolean = false,
+    ) : HomeScreenAction()
     data class DismissRenameAfterRecordingDialog(val dontAskAgain: Boolean) : HomeScreenAction()
     data object RestoreBrokenRecord : HomeScreenAction()
     data object DismissBrokenRecordDialog : HomeScreenAction()
@@ -1615,6 +1787,30 @@ sealed class HomeScreenAction {
     data object ShowDescriptionDialog : HomeScreenAction()
     data class SaveActiveRecordDescription(val description: String, val writeToFile: Boolean) : HomeScreenAction()
     data object DismissDescriptionDialog : HomeScreenAction()
+}
+
+/**
+ * Why a record whose file is there cannot be played: from API 30, the app does not own the file in
+ * shared storage any more, e.g. after it was renamed in a file manager, see
+ * [com.dimowner.audiorecorder.v2.data.extensions.sharedAudioReadPermission].
+ */
+enum class RecordReadAccess {
+    /** The read permission is not granted, and granting it lets the app open the file. */
+    PERMISSION_NEEDED,
+
+    /**
+     * The file does not open, and no permission the app asks for would open it: the read permission
+     * is granted already, or does not cover the file's type, see
+     * [com.dimowner.audiorecorder.v2.data.extensions.isOpenedBySharedAudioReadPermission].
+     */
+    DENIED,
+
+    /**
+     * Asked for after [PERMISSION_NEEDED], the read permission was refused without the system
+     * showing its dialog: the user had refused it for good. Only the app's page in system settings
+     * can grant it now.
+     */
+    PERMISSION_REFUSED,
 }
 
 sealed class HomeScreenEvent {

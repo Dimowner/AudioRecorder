@@ -15,6 +15,7 @@
  */
 package com.dimowner.audiorecorder.v2.audio
 
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import com.dimowner.audiorecorder.v2.audio.BrokenRecordRestorer.Companion.ADTS_HEADER_SIZE
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertNull
@@ -42,7 +43,7 @@ class BrokenRecordRestorerAacTest {
 
     @Before
     fun setUp() {
-        restorer = BrokenRecordRestorer()
+        restorer = BrokenRecordRestorer(ScratchDirProvider { null })
     }
 
     // -------------------------------------------------------------------------

@@ -30,6 +30,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.dimowner.audiorecorder.v2.data.extensions.getScratchDir
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
+import io.mockk.every
+import io.mockk.mockk
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
@@ -42,7 +46,17 @@ class FileDataSourceImplTest {
     @Before
     fun setUp() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        fileDataSource = FileDataSourceImpl(context)
+        // These cases are about file operations, not about where recordings live, so they are
+        // pinned to private storage: it is writable on every device and API level without a
+        // permission, which keeps the results from depending on the test device's storage state.
+        val prefs = mockk<PrefsV2>(relaxed = true)
+        every { prefs.storageLocation } returns StorageLocation.Private
+        fileDataSource = FileDataSourceImpl(
+            context,
+            prefs,
+            ScratchDirProvider { getScratchDir(context) },
+            RecordDocuments(context),
+        )
     }
 
     @After
@@ -108,10 +122,32 @@ class FileDataSourceImplTest {
     }
 
     @Test
-    fun test_deleteRecordFile_returnsFalseForNonExistentFile() {
+    fun test_deleteRecordFile_returnsTrueForNonExistentFile() {
+        // A file another app already deleted must not make deleting its recording fail.
         val fakePath = fileDataSource.getRecordingDir()!!.absolutePath + "/non_existent_file.m4a"
         val result = fileDataSource.deleteRecordFile(fakePath)
-        assertFalse(result)
+        assertTrue(result)
+    }
+
+    @Test
+    fun test_deleteRecordFile_returnsFalseWhenFileCannotBeDeleted() {
+        // Without write permission on its folder the file cannot be unlinked. Internal storage, not
+        // the recording dir: emulated external storage ignores permission bits.
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dir = File(context.filesDir, "read_only_dir")
+        val file = File(dir, "test_undeletable.m4a")
+        createdFiles.add(file)
+        createdFiles.add(dir)
+        assertTrue(dir.mkdirs())
+        assertTrue(file.createNewFile())
+        assertTrue(dir.setWritable(false))
+        try {
+            val result = fileDataSource.deleteRecordFile(file.absolutePath)
+            assertFalse(result)
+            assertTrue(file.exists())
+        } finally {
+            dir.setWritable(true)
+        }
     }
 
     @Test
@@ -175,9 +211,10 @@ class FileDataSourceImplTest {
         createdFiles.add(file)
         assertTrue(file.exists())
 
-        val renamedFile = fileDataSource.renameFile(file.absolutePath, "test_rename_new")
-        assertNotNull(renamedFile)
-        createdFiles.add(renamedFile!!)
+        val renamedPath = fileDataSource.renameFile(file.absolutePath, "test_rename_new")
+        assertNotNull(renamedPath)
+        val renamedFile = File(renamedPath!!)
+        createdFiles.add(renamedFile)
 
         assertEquals("test_rename_new.m4a", renamedFile.name)
         assertTrue(renamedFile.exists())

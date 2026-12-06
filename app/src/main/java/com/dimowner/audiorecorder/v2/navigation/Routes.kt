@@ -13,5 +13,4 @@ object Routes {
     const val NAME_FORMAT_CONSTRUCTOR_SCREEN = "NAME_FORMAT_CONSTRUCTOR_SCREEN"
 
     const val RECORD_INFO = "RECORD_INFO"
-    const val LOST_RECORD_IDS = "lost_record_ids"
 }

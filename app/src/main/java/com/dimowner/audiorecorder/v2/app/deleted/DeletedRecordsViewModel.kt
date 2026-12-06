@@ -153,6 +153,8 @@ internal class DeletedRecordsViewModel @Inject constructor(
             } else {
                 withContext(mainDispatcher) {
                     emitEvent(DeletedRecordsScreenEvent.ErrorDeleteEvent)
+                    // The row is deleted before the file, so a failure can still have removed it.
+                    loadFirstPage()
                 }
             }
         }

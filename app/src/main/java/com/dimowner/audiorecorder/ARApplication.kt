@@ -35,6 +35,8 @@ import androidx.core.content.ContextCompat
 import com.dimowner.audiorecorder.audio.player.PlayerContractNew
 import com.dimowner.audiorecorder.util.AndroidUtils
 import com.dimowner.audiorecorder.v2.audio.AudioRecorderDelegate
+import com.dimowner.audiorecorder.v2.startup.AppStartJobs
+import com.dimowner.audiorecorder.v2.startup.ProcessCrashRecord
 import dagger.hilt.android.HiltAndroidApp
 import timber.log.Timber
 import timber.log.Timber.DebugTree
@@ -54,12 +56,21 @@ class ARApplication : Application() {
     @Inject
     lateinit var audioPlayerV2: PlayerContractNew.Player
 
+    @Inject
+    lateinit var processCrashRecord: ProcessCrashRecord
+
+    @Inject
+    lateinit var appStartJobs: AppStartJobs
+
     override fun onCreate() {
         if (BuildConfig.DEBUG) {
             //Timber initialization
             Timber.plant(DebugTree())
         }
         super.onCreate()
+        // Below API 30 the next start can only tell that this process crashed from this record.
+        // Before any app-start job runs, and after the handler installed before it, which it hands crashes on to.
+        processCrashRecord.installIfNeeded()
         PACKAGE_NAME = applicationContext.packageName
         applicationHandler = Handler(applicationContext.mainLooper)
         screenWidthDp = AndroidUtils.pxToDp(
@@ -75,6 +86,9 @@ class ARApplication : Application() {
 
         registerAudioOutputChangeReceiver()
         registerRebootReceiver()
+        // Tag scratch cleanup, trash maintenance, folder grants and the weekly lost-records check,
+        // one after the other, each skipped once it has crashed the app twice in this version.
+        appStartJobs.startInBackground()
 
         // feature: pause when phone functions ringing or off-hook
         try {

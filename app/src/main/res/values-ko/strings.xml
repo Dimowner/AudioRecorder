@@ -98,6 +98,7 @@
 	<string name="all_records_deleted">모든 녹음이 성공적으로 삭제되었습니다</string>
 	<string name="failed_to_delete_all_records">모든 녹음 삭제에 실패했습니다</string>
 	<string name="please_select_record_to_share">공유할 녹음을 선택해 주세요</string>
+	<string name="msg_cannot_share_record">이 녹음은 공유하거나 다른 앱으로 열 수 없습니다.</string>
     <string name="update_record_name">이름 업데이트</string>
     <string name="update_name_and_description">이름 및 설명 업데이트</string>
 	<string name="recording">녹음 중: %s</string>
@@ -184,6 +185,9 @@
     <string name="rec_size">크기:</string>
 	<string name="rec_created">생성일:</string>
 	<string name="rec_location">파일 위치:</string>
+	<string name="rec_location_folder_missing">폴더가 더 이상 존재하지 않습니다:\n%s</string>
+	<string name="rec_location_not_browsable">이 폴더를 열 수 있는 파일 관리자가 없습니다. 앱 전용 저장 공간에 있으며, Android가 다른 앱에서 보이지 않게 숨깁니다.\n%s</string>
+	<string name="rec_location_no_file_manager">이 기기에서 파일 관리자를 찾을 수 없습니다.</string>
 	<string name="rec_description">설명</string>
 	<string name="rec_description_hint">이 녹음에 설명을 추가하세요</string>
 	<string name="edit_description">설명 편집</string>
@@ -480,4 +484,67 @@
     <string name="name_format_preset_date_iso8601">날짜 ISO 8601</string>
     <string name="name_format_preset_date_long">날짜 (긴 형식)</string>
     <string name="name_format_preset_custom">사용자 지정</string>
+    <string name="records_storage_migration_to_shared">녹음 파일을 녹음 폴더로 옮기는 중</string>
+    <string name="records_storage_migration_to_private">녹음 파일을 앱 폴더로 옮기는 중</string>
+    <string name="storage_location">녹음 파일 저장 위치</string>
+    <string name="storage_location_shared">녹음 폴더</string>
+    <string name="storage_location_shared_summary">앱을 삭제하거나 앱 데이터를 지워도 녹음 파일이 기기에 남아 있습니다. 다른 앱에서도 볼 수 있습니다.</string>
+    <string name="storage_location_private">앱 폴더</string>
+    <string name="storage_location_private_summary">다른 앱에서는 보이지 않지만 앱을 삭제하거나 앱 데이터를 지우면 녹음 파일도 삭제됩니다.</string>
+    <string name="storage_location_private_warning">앱 폴더에 저장된 녹음 파일은 앱을 삭제하거나 앱 데이터를 지운 후에는 복구할 수 없습니다.</string>
+    <string name="storage_location_move_notice">기존 녹음 파일은 새 위치로 옮겨집니다.</string>
+    <string name="storage_location_current">현재</string>
+    <string name="storage_location_update_explanation">녹음 파일을 저장할 위치를 선택하세요. 현재 녹음 파일이 앱 폴더에 있어 앱을 삭제하거나 앱 데이터를 지우면 함께 삭제됩니다. 기기에 보관하려면 녹음 폴더로 옮기세요.</string>
+    <string name="records_storage_migration_to_custom_folder">녹음을 %1$s(으)로 이동하는 중</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">녹음을 선택한 폴더로 이동하는 중</string>
+    <string name="storage_location_custom">직접 선택한 폴더</string>
+    <string name="storage_location_custom_summary">SD 카드를 포함해 이 기기에서 원하는 폴더를 선택할 수 있습니다. 앱을 삭제해도 녹음은 그대로 남습니다.</string>
+    <string name="storage_location_custom_folder_name">폴더: %1$s</string>
+    <string name="storage_location_custom_unreachable">앱이 더 이상 이 폴더에 접근할 수 없습니다. 폴더를 다시 선택할 때까지 새 녹음은 앱 폴더에 저장됩니다.</string>
+    <string name="storage_location_shared_permission_needed">앱에 이 폴더에 저장할 권한이 없습니다. 접근을 허용할 때까지 녹음은 앱 폴더에 저장되며, 허용하면 이곳으로 옮겨집니다.</string>
+    <string name="storage_location_shared_allow_access">접근 허용</string>
+    <string name="storage_location_shared_unavailable">지금은 앱이 이 폴더에 저장할 수 없습니다. 다시 사용할 수 있을 때까지 녹음은 앱 폴더에 저장되며, 그 후 이곳으로 옮겨집니다.</string>
+    <string name="storage_location_custom_pick_notice">다음 단계에서 폴더를 선택하세요. 기존 녹음은 그 폴더로 이동됩니다.</string>
+    <string name="storage_location_custom_choose">폴더 선택</string>
+    <string name="storage_location_custom_pick_failed">이 폴더에는 녹음을 저장할 수 없습니다. 다른 폴더를 선택하세요.</string>
+    <string name="storage_location_custom_pick_cloud">Google 드라이브와 같은 클라우드 폴더는 지원되지 않습니다. 이 기기의 폴더나 SD 카드를 선택하세요.</string>
+    <string name="storage_migration_incomplete">일부 녹음을 이동하지 못했습니다. 녹음은 현재 폴더에 안전하게 있으며, 이동을 다시 시도합니다.</string>
+    <string name="storage_migration_no_space">모든 녹음을 이동하기에 여유 공간이 부족합니다. 공간을 확보한 후 다시 시도해 주세요.</string>
+    <string name="storage_migration_left_behind">일부 녹음을 옮기지 못해 원래 위치에 남아 있습니다. 설정에서 다시 시도할 수 있습니다.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="other">녹음 %d개를 이곳으로 옮기지 못했습니다. 원래 위치에 남아 있으며 계속 재생할 수 있습니다.</item>
+    </plurals>
+    <string name="storage_move_try_again">다시 시도</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">녹음을 찾을 수 없음</string>
+	<string name="lost_records_dialog_title_many">녹음을 찾을 수 없음</string>
+	<string name="lost_records_dialog_message_one">\'%s\'의 오디오 파일이 저장된 위치에 더 이상 없습니다.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="other">앱에 있는 녹음 %d개의 오디오 파일이 저장된 위치에 더 이상 없습니다.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">보통 파일 관리자나 정리 앱 등 앱 외부에서 파일이 삭제, 이동되거나 이름이 바뀌었을 때 발생합니다.</string>
+	<string name="error_record_folder_unreachable">이 녹음이 저장된 폴더에 지금 접근할 수 없습니다. SD 카드에 있는 경우 카드가 삽입되어 있는지 확인하세요.</string>
+	<string name="record_read_access_title">이 녹음을 재생하려면 접근 허용</string>
+	<string name="record_read_access_message">이 녹음은 Audio Recorder 밖에서 변경되었습니다(예: 파일 관리자에서 이름 변경). 이제 Android에서는 이 기기의 오디오 파일에 대한 접근 권한이 있어야 앱에서 열 수 있습니다.</string>
+	<string name="error_record_read_denied">Android에서 Audio Recorder가 이 녹음을 열도록 허용하지 않습니다. 앱 밖에서 변경되었습니다(예: 파일 관리자에서 이름 변경).</string>
+	<string name="msg_record_read_permission_refused">앱 밖에서 변경된 녹음은 오디오 파일에 대한 접근 권한이 있어야 재생할 수 있습니다. 설정에서 허용할 수 있습니다.</string>
+	<string name="btn_review">확인</string>
+	<string name="btn_not_now">나중에</string>
+	<string name="lost_records_screen_title">없는 녹음</string>
+	<string name="lost_records_explanation">이 녹음들은 앱 목록에는 남아 있지만 오디오 파일이 표시된 위치에 더 이상 없습니다.</string>
+	<string name="lost_records_causes_title">발생 원인</string>
+	<string name="lost_records_cause_moved">파일 관리자나 다른 앱에서 파일이 삭제, 이동되거나 이름이 바뀌었습니다.</string>
+	<string name="lost_records_cause_cleaner">정리 앱이나 저장공간 절약 앱이 파일을 삭제했습니다.</string>
+	<string name="lost_records_cause_storage">파일이 있던 SD 카드나 저장소가 제거되었습니다.</string>
+	<string name="lost_records_actions_title">해결 방법</string>
+	<string name="lost_records_action_restore">파일이 아직 있다면 같은 이름으로 표시된 위치에 다시 넣으세요. 녹음을 다시 재생할 수 있습니다.</string>
+	<string name="lost_records_action_remove">파일이 없다면 목록에서 녹음을 삭제하세요.</string>
+	<string name="lost_records_last_location">마지막 위치: %s</string>
+	<string name="btn_remove">목록에서 삭제</string>
+	<string name="btn_remove_all">모두 삭제</string>
+	<string name="lost_records_remove_title">목록에서 삭제</string>
+	<string name="lost_records_remove_one">\'%s\'을(를) 녹음 목록에서 삭제할까요?</string>
+	<string name="lost_records_remove_all">없는 녹음을 모두 녹음 목록에서 삭제할까요?</string>
+	<string name="lost_records_empty">없는 녹음이 없습니다</string>
 </resources>

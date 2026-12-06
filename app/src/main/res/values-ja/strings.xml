@@ -102,6 +102,7 @@
 	<string name="all_records_deleted">すべての録音を正常に削除しました</string>
 	<string name="failed_to_delete_all_records">すべての録音の削除に失敗しました</string>
 	<string name="please_select_record_to_share">共有する録音を選択してください</string>
+	<string name="msg_cannot_share_record">この録音は共有することも、他のアプリで開くこともできません。</string>
     <string name="update_record_name">名前を更新する</string>
     <string name="update_name_and_description">名前と説明を更新</string>
 	<string name="recording">録音中：%s</string>
@@ -193,6 +194,9 @@
     <string name="rec_size">サイズ：</string>
 	<string name="rec_created">作成日：</string>
 	<string name="rec_location">ファイルの場所：</string>
+	<string name="rec_location_folder_missing">フォルダはもう存在しません：\n%s</string>
+	<string name="rec_location_not_browsable">このフォルダを開けるファイルマネージャーはありません。アプリ専用のストレージにあり、Android が他のアプリから隠しています。\n%s</string>
+	<string name="rec_location_no_file_manager">このデバイスにファイルマネージャーが見つかりません。</string>
 	<string name="rec_description">説明</string>
 	<string name="rec_description_hint">この録音に説明を追加</string>
 	<string name="edit_description">説明を編集</string>
@@ -488,4 +492,68 @@
     <string name="name_format_preset_date_iso8601">日付 ISO 8601</string>
     <string name="name_format_preset_date_long">日付 (長)</string>
     <string name="name_format_preset_custom">カスタム</string>
+    <string name="records_storage_migration_to_shared">録音を録音フォルダに移動しています</string>
+    <string name="records_storage_migration_to_private">録音をアプリフォルダに移動しています</string>
+    <string name="storage_location">録音の保存場所</string>
+    <string name="storage_location_shared">録音フォルダ</string>
+    <string name="storage_location_shared_summary">アプリをアンインストールしたりアプリのデータを消去したりしても、録音は端末に残ります。他のアプリから参照できます。</string>
+    <string name="storage_location_private">アプリフォルダ</string>
+    <string name="storage_location_private_summary">他のアプリからは見えませんが、アプリをアンインストールするかアプリのデータを消去すると録音は削除されます。</string>
+    <string name="storage_location_private_warning">アプリフォルダに保存された録音は、アプリをアンインストールするかアプリのデータを消去すると復元できません。</string>
+    <string name="storage_location_move_notice">これまでの録音は新しい保存場所に移動されます。</string>
+    <string name="storage_location_current">現在</string>
+    <string name="storage_location_update_explanation">録音の保存場所を選択してください。現在、録音はアプリフォルダに保存されているため、アプリをアンインストールするかアプリのデータを消去すると削除されます。端末に残しておくには、録音フォルダに移動してください。</string>
+    <string name="records_storage_migration_to_custom_folder">録音を %1$s に移動しています</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">録音を選択したフォルダに移動しています</string>
+    <string name="storage_location_custom">任意のフォルダ</string>
+    <string name="storage_location_custom_summary">SD カードを含め、このデバイス上で選択した任意のフォルダ。アプリをアンインストールしても録音は残ります。</string>
+    <string name="storage_location_custom_folder_name">フォルダ: %1$s</string>
+    <string name="storage_location_custom_unreachable">このフォルダにアクセスできなくなりました。もう一度選択するまで、新しい録音はアプリのフォルダに保存されます。</string>
+    <string name="storage_location_shared_permission_needed">このフォルダへの保存が許可されていません。アクセスを許可するまで録音はアプリのフォルダに保存され、許可後にここへ移動されます。</string>
+    <string name="storage_location_shared_allow_access">アクセスを許可</string>
+    <string name="storage_location_shared_unavailable">現在このフォルダに保存できません。使えるようになるまで録音はアプリのフォルダに保存され、その後ここへ移動されます。</string>
+    <string name="storage_location_custom_pick_notice">次にフォルダを選択してください。作成済みの録音はそこに移動されます。</string>
+    <string name="storage_location_custom_choose">フォルダを選択</string>
+    <string name="storage_location_custom_pick_failed">このフォルダには録音を保存できません。別のフォルダを選択してください。</string>
+    <string name="storage_location_custom_pick_cloud">Google ドライブなどのクラウドフォルダには対応していません。このデバイス上のフォルダまたは SD カードを選択してください。</string>
+    <string name="storage_migration_incomplete">一部の録音を移動できませんでした。録音は現在のフォルダに安全に保存されています。移動は再試行されます。</string>
+    <string name="storage_migration_no_space">すべての録音を移動するための空き容量が足りません。空き容量を確保してから再度お試しください。</string>
+    <string name="storage_migration_left_behind">一部の録音を移動できなかったため、元の場所に残しています。設定から再試行できます。</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="other">%d 件の録音をここに移動できませんでした。元の場所に残っており、引き続き再生できます。</item>
+    </plurals>
+    <string name="storage_move_try_again">再試行</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">録音が見つかりません</string>
+	<string name="lost_records_dialog_title_many">録音が見つかりません</string>
+	<string name="lost_records_dialog_message_one">「%s」の音声ファイルが保存された場所にありません。</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">アプリ内の%d件の録音の音声ファイルが、保存された場所にありません。</item>
+		<item quantity="other">アプリ内の%d件の録音の音声ファイルが、保存された場所にありません。</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">通常、ファイル マネージャーやクリーナー アプリなど、アプリの外部でファイルが削除、移動、名前変更されたときに起こります。</string>
+	<string name="error_record_folder_unreachable">この録音が保存されているフォルダに現在アクセスできません。SD カード上にある場合は、カードが挿入されているか確認してください。</string>
+	<string name="record_read_access_title">この録音を再生するためにアクセスを許可</string>
+	<string name="record_read_access_message">この録音は Audio Recorder の外部で変更されました（ファイル マネージャーで名前を変更した場合など）。Android では、このデバイスの音声ファイルへのアクセスがある場合にのみアプリで開くことができます。</string>
+	<string name="error_record_read_denied">Android により、Audio Recorder はこの録音を開けません。アプリの外部で変更されました（ファイル マネージャーで名前を変更した場合など）。</string>
+	<string name="msg_record_read_permission_refused">アプリの外部で変更された録音は、音声ファイルへのアクセスがある場合にのみ再生できます。設定で許可できます。</string>
+	<string name="btn_review">確認</string>
+	<string name="btn_not_now">後で</string>
+	<string name="lost_records_screen_title">見つからない録音</string>
+	<string name="lost_records_explanation">これらの録音はアプリの一覧に残っていますが、音声ファイルが表示されている場所にありません。</string>
+	<string name="lost_records_causes_title">原因</string>
+	<string name="lost_records_cause_moved">ファイル マネージャーや別のアプリでファイルが削除、移動、名前変更された。</string>
+	<string name="lost_records_cause_cleaner">クリーナー アプリや容量節約アプリがファイルを削除した。</string>
+	<string name="lost_records_cause_storage">ファイルがあった SD カードやストレージが取り外された。</string>
+	<string name="lost_records_actions_title">対処方法</string>
+	<string name="lost_records_action_restore">ファイルがまだある場合は、同じ名前で表示されている場所に戻してください。録音を再び再生できるようになります。</string>
+	<string name="lost_records_action_remove">ファイルがもうない場合は、録音を一覧から削除してください。</string>
+	<string name="lost_records_last_location">最後の場所: %s</string>
+	<string name="btn_remove">一覧から削除</string>
+	<string name="btn_remove_all">すべて削除</string>
+	<string name="lost_records_remove_title">一覧から削除</string>
+	<string name="lost_records_remove_one">「%s」を録音の一覧から削除しますか？</string>
+	<string name="lost_records_remove_all">見つからない録音をすべて録音の一覧から削除しますか？</string>
+	<string name="lost_records_empty">見つからない録音はありません</string>
 </resources>

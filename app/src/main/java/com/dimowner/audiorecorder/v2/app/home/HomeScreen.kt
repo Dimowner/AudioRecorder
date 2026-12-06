@@ -102,7 +102,7 @@ internal fun HomeScreen(
     showRecordsScreen: () -> Unit,
     showSettingsScreen: () -> Unit,
     showRecordInfoScreen: (String) -> Unit,
-    showLostRecordsScreen: (Record) -> Unit,
+    showLostRecordsScreen: () -> Unit,
     uiState: HomeScreenState,
     event: SharedFlow<HomeScreenEvent?>,
     onAction: (HomeScreenAction) -> Unit
@@ -123,6 +123,16 @@ internal fun HomeScreen(
     }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    RecordFolderUnreachableMessage(
+        show = uiState.showRecordFolderUnreachable,
+        snackbarHostState = snackbarHostState,
+        onShown = { onAction(HomeScreenAction.RecordFolderUnreachableShown) },
+    )
+    RecordReadAccessRequest(
+        readAccess = uiState.recordReadAccess,
+        snackbarHostState = snackbarHostState,
+        onAction = onAction,
+    )
 
     val showRenameDialog = remember { mutableStateOf(false) }
     val showDeleteDialog = remember { mutableStateOf(false) }
@@ -584,14 +594,14 @@ internal fun HomeScreen(
                 }
                 if (uiState.showLostRecordsDialog) {
                     LostRecordsDialog(
+                        count = 1,
+                        recordName = uiState.lostRecord?.name,
                         onDismiss = {
                             onAction(HomeScreenAction.DismissLostRecordsDialog)
                         },
-                        onDetailsClick = {
-                            onAction(HomeScreenAction.DismissLostRecordsDialog)
-                            uiState.lostRecord?.let {
-                                showLostRecordsScreen(it)
-                            }
+                        onReviewClick = {
+                            onAction(HomeScreenAction.ReviewLostRecords)
+                            showLostRecordsScreen()
                         }
                     )
                 }
@@ -845,3 +855,23 @@ fun HomeScreenRecordingPausedPreview() {
     )
 }
 
+/**
+ * The snackbar for [HomeScreenState.showRecordFolderUnreachable], on whichever screen asked for
+ * playback: Home or Records.
+ */
+@Composable
+internal fun RecordFolderUnreachableMessage(
+    show: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onShown: () -> Unit,
+) {
+    val message = stringResource(R.string.error_record_folder_unreachable)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(show) {
+        if (show) {
+            onShown()
+            // In a scope of its own: clearing the flag restarts this effect, which would cancel it.
+            scope.launch { snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long) }
+        }
+    }
+}

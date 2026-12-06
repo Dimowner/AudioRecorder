@@ -32,6 +32,7 @@ import com.dimowner.audiorecorder.exception.InvalidOutputFile
 import com.dimowner.audiorecorder.exception.RecorderInitException
 import com.dimowner.audiorecorder.exception.RecordingException
 import com.dimowner.audiorecorder.exception.RecordingStopFailedException
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,7 +133,15 @@ internal fun selectAacEncoder(candidates: List<AacEncoderCandidate>, targetBitRa
 @Suppress("TooManyFunctions")
 class AacCodecRecorderV2 @Inject constructor(
     private val coroutineScope: CoroutineScope,
+    private val scratchDirProvider: ScratchDirProvider,
 ) : RecorderV2 {
+
+    /**
+     * Where the frame-index sidecar is kept. Resolved per use rather than cached so that a
+     * directory the system reclaimed between recordings is recreated.
+     */
+    private val scratchDir: File?
+        get() = scratchDirProvider.get()
 
     /** Outcome of the synchronous part of starting, which decides whether a fallback makes sense. */
     sealed interface StartResult {
@@ -558,6 +567,7 @@ class AacCodecRecorderV2 @Inject constructor(
         // describe the frames that were actually written.
         frameIndexWriter = AacFrameIndex.openWriter(
             mediaFile = outputFile,
+            scratchDir = scratchDir,
             sampleRate = trackFormat.readInteger(MediaFormat.KEY_SAMPLE_RATE) ?: sampleRateConfig,
             channelCount = trackFormat.readInteger(MediaFormat.KEY_CHANNEL_COUNT) ?: channelCountConfig,
             csd0 = config,
@@ -601,7 +611,7 @@ class AacCodecRecorderV2 @Inject constructor(
         releaseCodecAndMuxer(muxerStarted = false)
         durationMills = 0
         runCatching { outputFile.writeBytes(ByteArray(0)) }
-        AacFrameIndex.delete(outputFile)
+        AacFrameIndex.delete(outputFile, scratchDir)
         startFailureListener?.invoke("no-output")
     }
 
@@ -632,7 +642,7 @@ class AacCodecRecorderV2 @Inject constructor(
         // carries its own sample table it is dead weight; when the stop failed it is the only
         // thing that can bring the recording back, so it stays for the restorer.
         if (containerClosed && failure == null) {
-            AacFrameIndex.delete(outputFile)
+            AacFrameIndex.delete(outputFile, scratchDir)
         }
 
         when {
@@ -654,7 +664,7 @@ class AacCodecRecorderV2 @Inject constructor(
                 // Stopped before anything was written: the file is an unusable stub, so let the
                 // service drop the empty record along with it.
                 runCatching { outputFile.delete() }
-                AacFrameIndex.delete(outputFile)
+                AacFrameIndex.delete(outputFile, scratchDir)
                 emitEvent(RecorderEvent.OnError(RecorderInitException()))
             }
             !containerClosed -> {

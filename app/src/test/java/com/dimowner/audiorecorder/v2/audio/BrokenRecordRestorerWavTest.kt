@@ -15,6 +15,7 @@
  */
 package com.dimowner.audiorecorder.v2.audio
 
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertTrue
 import org.junit.After
@@ -45,7 +46,7 @@ class BrokenRecordRestorerWavTest {
 
     @Before
     fun setUp() {
-        restorer = BrokenRecordRestorer()
+        restorer = BrokenRecordRestorer(ScratchDirProvider { null })
     }
 
     @After

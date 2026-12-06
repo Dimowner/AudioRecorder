@@ -123,6 +123,56 @@ class DataExtensionsTest {
     }
 
     @Test
+    fun test_lostRecordIdsToOffer_loadedRecordsWhoseFileIsMissing() {
+        val loaded = listOf(
+            createTestRecord("/records/1.m4a", id = 1L),
+            createTestRecord("/records/2.m4a", id = 2L),
+            createTestRecord("/records/3.m4a", id = 3L),
+        )
+
+        val result = lostRecordIdsToOffer(loaded, missingPaths = setOf("/records/2.m4a", "/records/3.m4a"), pendingIds = emptyList())
+
+        assertEquals(listOf(2L, 3L), result)
+    }
+
+    @Test
+    fun test_lostRecordIdsToOffer_pendingIdsOutsideTheLoadedRecordsAreKept() {
+        val loaded = listOf(createTestRecord("/records/1.m4a", id = 1L))
+
+        val result = lostRecordIdsToOffer(loaded, missingPaths = emptySet(), pendingIds = listOf(40L, 50L))
+
+        assertEquals(listOf(40L, 50L), result)
+    }
+
+    @Test
+    fun test_lostRecordIdsToOffer_aPendingIdWhoseLoadedFileExistsIsNotOffered() {
+        // The weekly check found record 1 gone; by now its file is back, and the screen has just
+        // looked at it.
+        val loaded = listOf(createTestRecord("/records/1.m4a", id = 1L))
+
+        val result = lostRecordIdsToOffer(loaded, missingPaths = emptySet(), pendingIds = listOf(1L, 40L))
+
+        assertEquals(listOf(40L), result)
+    }
+
+    @Test
+    fun test_lostRecordIdsToOffer_aPendingIdWhoseLoadedFileIsMissingIsOfferedOnce() {
+        val loaded = listOf(createTestRecord("/records/1.m4a", id = 1L))
+
+        val result = lostRecordIdsToOffer(loaded, missingPaths = setOf("/records/1.m4a"), pendingIds = listOf(1L, 40L))
+
+        assertEquals(listOf(1L, 40L), result)
+    }
+
+    @Test
+    fun test_lostRecordIdsToOffer_nothingLost() {
+        val loaded = listOf(createTestRecord("/records/1.m4a", id = 1L))
+
+        assertTrue(lostRecordIdsToOffer(loaded, missingPaths = emptySet(), pendingIds = emptyList()).isEmpty())
+        assertTrue(lostRecordIdsToOffer(emptyList(), missingPaths = emptySet(), pendingIds = emptyList()).isEmpty())
+    }
+
+    @Test
     fun test_isFileExists_existingFile() {
         val file = tempFolder.newFile("test_file.m4a")
         assertTrue(isFileExists(file.absolutePath))

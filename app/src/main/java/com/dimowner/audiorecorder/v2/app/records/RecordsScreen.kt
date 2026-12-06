@@ -79,9 +79,10 @@ import com.dimowner.audiorecorder.v2.app.components.TouchPanel
 import com.dimowner.audiorecorder.v2.app.getTestWaveformData
 import com.dimowner.audiorecorder.v2.app.home.HomeScreenAction
 import com.dimowner.audiorecorder.v2.app.home.HomeScreenState
+import com.dimowner.audiorecorder.v2.app.home.RecordFolderUnreachableMessage
+import com.dimowner.audiorecorder.v2.app.home.RecordReadAccessRequest
 import com.dimowner.audiorecorder.v2.app.lostrecords.LostRecordsDialog
 import com.dimowner.audiorecorder.v2.app.records.models.RecordDropDownMenuItemId
-import com.dimowner.audiorecorder.v2.data.model.Record
 import com.google.gson.Gson
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -92,7 +93,7 @@ internal fun RecordsScreen(
     onPopBackStack: () -> Unit,
     showRecordInfoScreen: (String) -> Unit,
     showDeletedRecordsScreen: () -> Unit,
-    showLostRecordsScreen: (List<Record>) -> Unit,
+    showLostRecordsScreen: () -> Unit,
     uiState: RecordsScreenState,
     event: RecordsScreenEvent?,
     onAction: (RecordsScreenAction) -> Unit,
@@ -106,6 +107,16 @@ internal fun RecordsScreen(
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    RecordFolderUnreachableMessage(
+        show = uiHomeState.showRecordFolderUnreachable,
+        snackbarHostState = snackbarHostState,
+        onShown = { onHomeAction(HomeScreenAction.RecordFolderUnreachableShown) },
+    )
+    RecordReadAccessRequest(
+        readAccess = uiHomeState.recordReadAccess,
+        snackbarHostState = snackbarHostState,
+        onAction = onHomeAction,
+    )
 
     val recordMovedToTrashMessage = if (event is RecordsScreenEvent.RecordMovedToRecycleSnack) {
         stringResource(R.string.msg_recording_moved_to_trash, event.recordName)
@@ -571,12 +582,35 @@ internal fun RecordsScreen(
                     }
                     if (uiState.showLostRecordsDialog) {
                         LostRecordsDialog(
+                            count = uiState.lostRecordIds.size,
+                            recordName = uiState.lostRecordName,
                             onDismiss = {
                                 onAction(RecordsScreenAction.DismissLostRecordsDialog)
+                                // Settled here too, or the one for the active record pops up next.
+                                if (uiHomeState.lostRecord?.id in uiState.lostRecordIds) {
+                                    onHomeAction(HomeScreenAction.DismissLostRecordsDialog)
+                                }
                             },
-                            onDetailsClick = {
-                                onAction(RecordsScreenAction.DismissLostRecordsDialog)
-                                showLostRecordsScreen(uiState.lostRecords)
+                            onReviewClick = {
+                                onAction(RecordsScreenAction.ReviewLostRecords)
+                                if (uiHomeState.lostRecord?.id in uiState.lostRecordIds) {
+                                    onHomeAction(HomeScreenAction.DismissLostRecordsDialog)
+                                }
+                                showLostRecordsScreen()
+                            }
+                        )
+                    } else if (uiHomeState.showLostRecordsDialog) {
+                        // Playback runs through the Home view model: when the record the user tried
+                        // to play has no file, this says why nothing plays.
+                        LostRecordsDialog(
+                            count = 1,
+                            recordName = uiHomeState.lostRecord?.name,
+                            onDismiss = {
+                                onHomeAction(HomeScreenAction.DismissLostRecordsDialog)
+                            },
+                            onReviewClick = {
+                                onHomeAction(HomeScreenAction.ReviewLostRecords)
+                                showLostRecordsScreen()
                             }
                         )
                     }

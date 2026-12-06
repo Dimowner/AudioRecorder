@@ -22,7 +22,9 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import junit.framework.TestCase.assertEquals
+import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertNull
+import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertNotEquals
@@ -314,6 +316,18 @@ class RecordDaoTest {
     }
 
     @Test
+    fun testGetRecordsPageAfterIdIncludesTrashAndWalksById() {
+        recordDao.updateRecord(recordDao.getRecordById(5L)!!.copy(isMovedToRecycle = true))
+        assertEquals(100, recordDao.getAllRecordsIncludingTrashCount())
+
+        val first = recordDao.getRecordsPageAfterId(Long.MIN_VALUE, 40)
+        assertEquals((1L..40L).toList(), first.map { it.id })
+        val last = recordDao.getRecordsPageAfterId(80L, 40)
+        assertEquals((81L..100L).toList(), last.map { it.id })
+        assertEquals(0, recordDao.getRecordsPageAfterId(100L, 40).size)
+    }
+
+    @Test
     fun testGetRecordTotalDuration() {
         val duration = recordDao.getRecordTotalDuration()
         assertEquals(1000L*100+4950, duration)
@@ -546,6 +560,7 @@ class RecordDaoTest {
         channelCount: Int = 2,
         bitrate: Int = 128,
         isMovedToRecycle: Boolean = false,
+        path: String = "path/to/record",
     ) = RecordEntity(
         0L,
         "Record",
@@ -553,7 +568,7 @@ class RecordDaoTest {
         123456789L,
         123456789L,
         0L,
-        "path/to/record",
+        path,
         format,
         1024,
         sampleRate,
@@ -629,5 +644,161 @@ class RecordDaoTest {
         assertEquals(0, recordDao.getDistinctSampleRates().size)
         assertEquals(0, recordDao.getDistinctChannelCounts().size)
         assertEquals(0, recordDao.getDistinctBitrates().size)
+    }
+
+    @Test
+    fun test_countRecordsAtPath_matchesTheExactPathOnly() {
+        // The demo data holds path/to/record0 .. path/to/record99.
+        assertEquals(1, recordDao.countRecordsAtPath("path/to/record1"))
+        assertEquals(0, recordDao.countRecordsAtPath("path/to/record"))
+        assertEquals(0, recordDao.countRecordsAtPath("record1"))
+        assertEquals(0, recordDao.countRecordsAtPath("path/to/record100"))
+    }
+
+    @Test
+    fun test_countRecordsAtPath_countsTrashedRecords() {
+        recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/Music/AudioRecorder/trashed.m4a"))
+
+        assertEquals(1, recordDao.countRecordsAtPath("/Music/AudioRecorder/trashed.m4a"))
+    }
+
+    @Test
+    fun test_updateRecordSize_changesOnlyTheSize() {
+        val id = recordDao.insertRecord(makeRecord(path = "/Music/AudioRecorder/sized.m4a"))
+        val before = recordDao.getRecordById(id)!!
+
+        assertEquals(1, recordDao.updateRecordSize(id, 4096L))
+
+        val after = recordDao.getRecordById(id)!!
+        assertEquals(4096L, after.size)
+        assertEquals(before.name, after.name)
+        assertEquals(before.path, after.path)
+        assertEquals(before.duration, after.duration)
+        assertEquals(before.format, after.format)
+        assertTrue(before.amps.contentEquals(after.amps))
+    }
+
+    @Test
+    fun test_updateRecordSize_unknownIdUpdatesNothing() {
+        assertEquals(0, recordDao.updateRecordSize(-5L, 4096L))
+    }
+
+    // ── trash ──────────────────────────────────────────────────────────────────
+
+    @Test
+    fun test_markRecordTrashed_flagsOnlyTheTrashColumns() {
+        val id = recordDao.insertRecord(makeRecord(path = "/Music/AudioRecorder/t1.m4a"))
+        val before = recordDao.getRecordById(id)!!
+
+        assertEquals(1, recordDao.markRecordTrashed(id, 12345L))
+
+        val after = recordDao.getRecordById(id)!!
+        assertTrue(after.isMovedToRecycle)
+        assertEquals(12345L, after.removed)
+        assertEquals(before.path, after.path)
+        assertEquals(before.name, after.name)
+        assertTrue(before.amps.contentEquals(after.amps))
+    }
+
+    @Test
+    fun test_markRecordTrashed_unknownIdUpdatesNothing() {
+        assertEquals(0, recordDao.markRecordTrashed(-5L, 1L))
+    }
+
+    @Test
+    fun test_markRecordRestored_clearsTheFlagAndRepointsTheRecord() {
+        val id = recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/Music/AudioRecorder/.trash-r.m4a"))
+
+        assertEquals(
+            1,
+            recordDao.markRecordRestored(id, "/Music/AudioRecorder/.trash-r.m4a", "/Music/AudioRecorder/r.m4a", Long.MAX_VALUE),
+        )
+
+        val after = recordDao.getRecordById(id)!!
+        assertFalse(after.isMovedToRecycle)
+        assertEquals(Long.MAX_VALUE, after.removed)
+        assertEquals("/Music/AudioRecorder/r.m4a", after.path)
+    }
+
+    @Test
+    fun test_markRecordRestored_doesNothingWhenTheRecordWasRepointedMeanwhile() {
+        val id = recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/elsewhere/.trash-r.m4a"))
+
+        assertEquals(
+            0,
+            recordDao.markRecordRestored(id, "/Music/AudioRecorder/.trash-r.m4a", "/Music/AudioRecorder/r.m4a", Long.MAX_VALUE),
+        )
+
+        val after = recordDao.getRecordById(id)!!
+        assertTrue(after.isMovedToRecycle)
+        assertEquals("/elsewhere/.trash-r.m4a", after.path)
+    }
+
+    @Test
+    fun test_getTrashedRecordsPageAfterId_walksTheTrashInIdOrderAndSkipsLiveRecords() {
+        val live = recordDao.insertRecord(makeRecord(path = "/live.m4a"))
+        val trashedIds = (1..5).map { recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/t$it.m4a")) }
+
+        val firstPage = recordDao.getTrashedRecordsPageAfterId(Long.MIN_VALUE, 3)
+        assertEquals(trashedIds.take(3), firstPage.map { it.id })
+
+        val secondPage = recordDao.getTrashedRecordsPageAfterId(firstPage.last().id, 3)
+        assertEquals(trashedIds.drop(3), secondPage.map { it.id })
+
+        assertFalse(firstPage.plus(secondPage).any { it.id == live })
+    }
+
+    @Test
+    fun test_getTrashedRecordIdsRemovedBefore_returnsOnlyTrashOlderThanTheCutoff() {
+        val old = recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/old.m4a"))
+        val recent = recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/recent.m4a"))
+        val live = recordDao.insertRecord(makeRecord(path = "/live.m4a"))
+        recordDao.markRecordTrashed(old, 1_000L)
+        recordDao.markRecordTrashed(recent, 9_000L)
+
+        val due = recordDao.getTrashedRecordIdsRemovedBefore(5_000L)
+
+        assertEquals(listOf(old), due)
+        assertFalse(due.contains(live))
+    }
+
+    @Test
+    fun test_getRecordPathsPageAfterId_walksTheWholeLibraryInIdOrderAndSkipsTheTrash() {
+        // The 100 records set up for every test, plus one in the trash among them.
+        val trashed = recordDao.insertRecord(makeRecord(isMovedToRecycle = true, path = "/trashed.m4a"))
+        val last = recordDao.insertRecord(makeRecord(path = "/last.m4a"))
+
+        val walked = mutableListOf<RecordIdAndPath>()
+        var afterId = Long.MIN_VALUE
+        while (true) {
+            val page = recordDao.getRecordPathsPageAfterId(afterId, 30)
+            walked += page
+            if (page.size < 30) break
+            afterId = page.last().id
+        }
+
+        assertEquals("every record outside the trash, once", 101, walked.size)
+        assertEquals("in id order", walked.map { it.id }.sorted(), walked.map { it.id })
+        assertFalse(walked.any { it.id == trashed })
+        assertEquals(RecordIdAndPath(last, "/last.m4a"), walked.last())
+        assertEquals("path/to/record0", walked.first().path)
+    }
+
+    @Test
+    fun test_getRecordPathsPageAfterId_afterTheLastRecordIsEmpty() {
+        val last = recordDao.insertRecord(makeRecord(path = "/last.m4a"))
+
+        assertTrue(recordDao.getRecordPathsPageAfterId(last, 30).isEmpty())
+    }
+
+    @Test
+    fun test_hasFileRecords_isFalseOnceEveryRecordIsInAPickedFolder() {
+        assertTrue(recordDao.hasFileRecords())
+
+        db.openHelper.writableDatabase.execSQL("UPDATE records SET path = 'content://tree/document/' || id")
+        assertFalse(recordDao.hasFileRecords())
+
+        recordDao.insertRecord(makeRecord(path = "/private/records/new.m4a"))
+        assertTrue(recordDao.hasFileRecords())
     }
 }

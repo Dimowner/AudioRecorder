@@ -128,6 +128,21 @@ enum class PlaybackStartFailureReason(val label: String) {
     /** The player rejected the source: unsupported container, no decoder, malformed content. */
     PLAYER_INIT("player_init"),
 
+    /**
+     * The file is there, but the app no longer owns it and may not open it (from API 30, e.g. after
+     * it was renamed in a file manager). The read permission that would open it is missing, and the
+     * user was asked for it. Caught before the player: versions without this check let these reach
+     * it, and counted them as [PLAYER_INIT] with `ERROR_CODE_IO_NO_PERMISSION`.
+     */
+    READ_PERMISSION_NEEDED("read_permission_needed"),
+
+    /**
+     * The file is there, but the app no longer owns it and may not open it, and no permission it
+     * asks for would: the read permission is held already, or does not cover the file's type (a
+     * `.3gp` from API 33). Caught before the player, see [READ_PERMISSION_NEEDED].
+     */
+    READ_ACCESS_DENIED("read_access_denied"),
+
     /** An error that has no dedicated reason yet; check `error_class` on the report. */
     UNKNOWN("unknown");
 
@@ -182,11 +197,28 @@ data class PlaybackStartFailure(
     val errorMessage: String get() = error.analyticsMessage()
 }
 
+/** Longest string still treated as a file extension when reporting a failed playback. */
+private const val MAX_EXTENSION_LENGTH = 5
+
+/**
+ * Lowercase extension of a playback source, for [PlaybackStartFailure.format], so failures can be
+ * told apart per format. Anything that does not look like an extension (a name with a dot in it,
+ * no dot at all) is reported as [ANALYTICS_VALUE_NONE].
+ */
+internal fun String?.playbackFormat(): String {
+    val extension = this?.substringAfterLast('/')?.substringAfterLast('.', "").orEmpty().lowercase()
+    return if (extension.isNotEmpty() && extension.length <= MAX_EXTENSION_LENGTH) {
+        extension
+    } else {
+        ANALYTICS_VALUE_NONE
+    }
+}
+
 /**
  * Class name to report for an exception. Anonymous classes have an empty simple name, hence the
  * fallback to the full one.
  */
-private fun Throwable?.analyticsClassName(): String {
+internal fun Throwable?.analyticsClassName(): String {
     val throwable = this ?: return ANALYTICS_VALUE_NONE
     return throwable.javaClass.simpleName.ifEmpty { throwable.javaClass.name }
 }
@@ -206,3 +238,20 @@ private fun Throwable?.analyticsMessage(): String {
         else -> ANALYTICS_VALUE_NONE
     }
 }
+
+/**
+ * This message without the file path or Uri in it and anything after it, which is replaced by
+ * "<path>". A path can hold spaces and colons (file names do), so there is no telling reliably
+ * where it ends; dropping the rest of the message is what keeps the file name out.
+ */
+internal fun String.withoutPaths(): String {
+    val start = PATH_MARKERS.mapNotNull { marker -> indexOf(marker).takeIf { it >= 0 } }.minOrNull()
+        ?: return this
+    val before = substring(0, start).trimEnd()
+    return if (before.isEmpty()) PATH_PLACEHOLDER else "$before $PATH_PLACEHOLDER"
+}
+
+/** Where a file path or Uri starts in an exception message. */
+private val PATH_MARKERS = listOf("content://", "file://", "/storage/", "/sdcard/", "/data/", "/mnt/")
+
+private const val PATH_PLACEHOLDER = "<path>"

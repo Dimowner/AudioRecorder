@@ -25,6 +25,8 @@ import com.dimowner.audiorecorder.util.BluetoothMicState
 import com.dimowner.audiorecorder.util.TestARApplication
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsTracker
 import com.dimowner.audiorecorder.v2.data.FileDataSource
+import com.dimowner.audiorecorder.v2.data.LostRecordsCheck
+import com.dimowner.audiorecorder.v2.data.MediaStoreIndexer
 import com.dimowner.audiorecorder.v2.data.PrefsV2
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.data.model.AudioSource
@@ -56,6 +58,7 @@ class HomeViewModelSystemAudioTest {
     private lateinit var recordsDataSource: RecordsDataSource
     private lateinit var fileDataSource: FileDataSource
     private lateinit var audioPlayer: PlayerContractNew.Player
+    private lateinit var mediaStoreIndexer: MediaStoreIndexer
     private lateinit var audioManagerHelper: AudioManagerHelper
     private lateinit var analyticsTracker: AnalyticsTracker
     private lateinit var context: Context
@@ -65,6 +68,7 @@ class HomeViewModelSystemAudioTest {
         prefs = mockk(relaxed = true)
         recordsDataSource = mockk(relaxed = true)
         fileDataSource = mockk(relaxed = true)
+        mediaStoreIndexer = mockk(relaxed = true)
         audioPlayer = mockk(relaxed = true)
         audioManagerHelper = mockk(relaxed = true)
         analyticsTracker = mockk(relaxed = true)
@@ -80,10 +84,12 @@ class HomeViewModelSystemAudioTest {
         return HomeViewModel(
             recordsDataSource = recordsDataSource,
             fileDataSource = fileDataSource,
+            mediaStoreIndexer = mediaStoreIndexer,
             prefs = prefs,
             audioPlayer = audioPlayer,
             audioManagerHelper = audioManagerHelper,
             analyticsTracker = analyticsTracker,
+            lostRecordsCheck = LostRecordsCheck(recordsDataSource, prefs),
             mainDispatcher = Dispatchers.Unconfined,
             ioDispatcher = Dispatchers.Unconfined,
             context = context,

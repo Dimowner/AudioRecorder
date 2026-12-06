@@ -24,12 +24,16 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.documentfile.provider.DocumentFile;
 import androidx.core.app.NotificationCompat;
 
 import android.view.View;
@@ -44,10 +48,15 @@ import com.dimowner.audiorecorder.R;
 import com.dimowner.audiorecorder.app.main.MainActivity;
 import com.dimowner.audiorecorder.util.DownloadManagerKt;
 import com.dimowner.audiorecorder.util.ExtensionsKt;
+import com.dimowner.audiorecorder.util.FileUtil;
 import com.dimowner.audiorecorder.util.OnCopyListListener;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -136,22 +145,52 @@ public class DownloadService extends Service {
 		if (list == null || list.isEmpty()) {
 			stopService();
 		} else {
-			List<File> files = new ArrayList<>();
-			for (int i = 0; i < list.size(); i++) {
-				files.add(new File(list.get(i)));
-			}
 			startNotification();
-			copyFiles(files);
+			copyFiles(list);
 		}
 	}
 
-	private void copyFiles(final List<File> list) {
+	private void copyFiles(final List<String> paths) {
 		isCancel = false;
 		copyTasks.postRunnable(new Runnable() {
 			long prevTime = 0;
 			@Override
 			public void run() {
-				DownloadManagerKt.downloadFiles(getApplicationContext(), list,
+				// Records in a user-picked folder are SAF documents. The download code needs files,
+				// so those are copied out first, off the main thread, and dropped once done.
+				File documentsDir = new File(getCacheDir(), "save_as_" + System.nanoTime());
+				List<File> list = new ArrayList<>();
+				int stagingFailures = 0;
+				for (int i = 0; i < paths.size(); i++) {
+					String path = paths.get(i);
+					if (path.startsWith(ContentResolver.SCHEME_CONTENT + "://")) {
+						// A directory of its own per document: two picked folders can each hold a
+						// recording of the same name, and the export code needs the original name.
+						File copy = copyDocument(Uri.parse(path), new File(documentsDir, String.valueOf(i)));
+						if (copy != null) {
+							list.add(copy);
+						} else {
+							stagingFailures++;
+						}
+					} else {
+						list.add(new File(path));
+					}
+				}
+				if (list.isEmpty()) {
+					FileUtil.deleteFile(documentsDir);
+					Toast.makeText(getApplicationContext(), R.string.error_unknown, Toast.LENGTH_LONG).show();
+					stopService();
+					return;
+				}
+				try {
+					download(list, stagingFailures);
+				} finally {
+					FileUtil.deleteFile(documentsDir);
+				}
+			}
+
+			private void download(List<File> list, int stagingFailures) {
+				DownloadManagerKt.downloadFiles(getApplicationContext(), list, stagingFailures,
 						new OnCopyListListener() {
 							@Override
 							public void onStartCopy(@NotNull String name) {
@@ -195,6 +234,30 @@ public class DownloadService extends Service {
 						});
 			}
 		});
+	}
+
+	/** Copies the document at {@code uri} into {@code dir} under its own name; null when that fails. */
+	@Nullable
+	private File copyDocument(Uri uri, File dir) {
+		DocumentFile document = DocumentFile.fromSingleUri(getApplicationContext(), uri);
+		String name = document != null ? document.getName() : null;
+		if (name == null || (!dir.exists() && !dir.mkdirs())) {
+			Timber.e("Could not prepare a copy of %s", uri);
+			return null;
+		}
+		File copy = new File(dir, name);
+		try (InputStream input = getContentResolver().openInputStream(uri);
+			 OutputStream output = new FileOutputStream(copy)) {
+			if (input == null) {
+				return null;
+			}
+			FileUtil.copyLarge(input, output);
+			return copy;
+		} catch (IOException | SecurityException e) {
+			Timber.e(e, "Could not copy %s", uri);
+			copy.delete();
+			return null;
+		}
 	}
 
 	@SuppressLint("WrongConstant")

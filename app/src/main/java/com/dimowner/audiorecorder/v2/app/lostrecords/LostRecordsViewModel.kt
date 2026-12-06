@@ -26,22 +26,28 @@ import androidx.lifecycle.viewModelScope
 import com.dimowner.audiorecorder.util.TimeUtils
 import com.dimowner.audiorecorder.v2.app.info.RecordInfoState
 import com.dimowner.audiorecorder.v2.app.info.toRecordInfoState
+import com.dimowner.audiorecorder.v2.data.FileDataSource
+import com.dimowner.audiorecorder.v2.data.LostRecordsCheck
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.data.model.Record
 import com.dimowner.audiorecorder.v2.di.qualifiers.IoDispatcher
 import com.dimowner.audiorecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
 internal class LostRecordsViewModel @Inject constructor(
     private val recordsDataSource: RecordsDataSource,
+    private val lostRecordsCheck: LostRecordsCheck,
+    private val fileDataSource: FileDataSource,
     @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationContext context: Context
@@ -79,23 +85,44 @@ internal class LostRecordsViewModel @Inject constructor(
         }
     }
 
-    fun loadRecordsByIds(ids: String) {
+    init {
+        loadRecords()
+    }
+
+    /**
+     * Shows the records the user chose to review, handed over through [LostRecordsCheck]. After the
+     * process was killed that is gone, so the library is walked for lost records instead: slower,
+     * but the alternative is a screen that wrongly says nothing is missing.
+     */
+    private fun loadRecords() {
         viewModelScope.launch(ioDispatcher) {
             val context: Context = getApplication<Application>().applicationContext
-            val recordIds = ids.split(",")
-                .mapNotNull { it.trim().toLongOrNull() }
-
-            if (recordIds.isNotEmpty()) {
-                val records = recordsDataSource.getRecords(recordIds)
-                val lostRecordItems = records.map { it.toLostRecordListItem(context) }
-
-                withContext(mainDispatcher) {
-                    _state.value = _state.value.copy(
-                        records = lostRecordItems
-                    )
-                }
+            val lostRecordItems = try {
+                val recordIds = lostRecordsCheck.idsToReview.ifEmpty { recordsDataSource.getLostRecordIds() }
+                stillLostRecords(recordIds).map { it.toLostRecordListItem(context) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Could not load lost records")
+                emptyList()
+            }
+            withContext(mainDispatcher) {
+                _state.value = _state.value.copy(records = lostRecordItems, isLoading = false)
             }
         }
+    }
+
+    /**
+     * Those of [ids] whose file is still gone, as the rows are now. Ids the weekly check found at
+     * app start can be hours old: a recording may have been put back or moved to the trash since,
+     * and offering it here would let "Remove all" delete the row of a recording that is fine.
+     * Only these few are looked at, not the whole library.
+     */
+    private suspend fun stillLostRecords(ids: List<Long>): List<Record> {
+        if (ids.isEmpty()) return emptyList()
+        val records = recordsDataSource.getRecords(ids).filter { !it.isMovedToRecycle }
+        val missing = fileDataSource.findMissingRecordFiles(records.map { it.path })
+        return records.filter { it.path in missing }
     }
 
     fun showRecordInfo(recordId: Long) {
@@ -123,11 +150,15 @@ internal class LostRecordsViewModel @Inject constructor(
 
 internal data class LostRecordsScreenState(
     val records: List<LostRecordListItem> = emptyList(),
+    /** Until the records are loaded: the empty state would otherwise flash first. */
+    val isLoading: Boolean = true,
 )
 
 internal data class LostRecordListItem(
     val recordId: Long,
     val name: String,
+    /** When it was recorded, so the user can tell which recording it was. */
+    val date: String,
     val duration: String,
     val size: String,
     val path: String,
@@ -147,6 +178,7 @@ internal fun Record.toLostRecordListItem(context: Context): LostRecordListItem {
     return LostRecordListItem(
         recordId = this.id,
         name = this.name,
+        date = TimeUtils.formatDateTimeLocale(this.created),
         duration = TimeUtils.formatTimeIntervalHourMinSec2(this.durationMills),
         size = Formatter.formatShortFileSize(context, this.size),
         path = this.path,

@@ -16,9 +16,12 @@
 
 package com.dimowner.audiorecorder.audio;
 
+import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 
 import com.dimowner.audiorecorder.ARApplication;
 import com.dimowner.audiorecorder.AppConstants;
@@ -27,6 +30,7 @@ import com.dimowner.audiorecorder.app.info.RecordInfo;
 import com.dimowner.audiorecorder.util.FileUtil;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -60,39 +64,138 @@ public class AudioDecoder {
 	private AudioDecoder() {
 	}
 
+	/** What is decoded: a file, or a document in a folder the user picked. */
+	private interface Source {
+		/** Points [extractor] at the audio. */
+		void open(@NonNull MediaExtractor extractor) throws IOException;
+
+		/** File name, extension included, for the supported-format check and messages. */
+		@NonNull String name();
+
+		/** Size in bytes, or 0 or less when unknown; only used for the progress. */
+		long length();
+	}
+
+	private static final class FileSource implements Source {
+		private final File file;
+
+		FileSource(File file) {
+			this.file = file;
+		}
+
+		@Override
+		public void open(@NonNull MediaExtractor extractor) throws IOException {
+			extractor.setDataSource(file.getPath());
+		}
+
+		@NonNull
+		@Override
+		public String name() {
+			return file.getName();
+		}
+
+		@Override
+		public long length() {
+			return file.length();
+		}
+	}
+
+	/**
+	 * A document opened through its provider. A content Uri has no File, so the extractor is given
+	 * a file descriptor; it may be closed as soon as setDataSource returns.
+	 */
+	private static final class DocumentSource implements Source {
+		private final Context context;
+		private final Uri uri;
+		private final String name;
+		private long length = -1;
+
+		DocumentSource(Context context, Uri uri, String name) {
+			this.context = context.getApplicationContext();
+			this.uri = uri;
+			this.name = name;
+		}
+
+		@Override
+		public void open(@NonNull MediaExtractor extractor) throws IOException {
+			try (ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(uri, "r")) {
+				if (fd == null) {
+					throw new FileNotFoundException("No file descriptor for " + uri);
+				}
+				length = fd.getStatSize();
+				extractor.setDataSource(fd.getFileDescriptor());
+			} catch (SecurityException e) {
+				throw new IOException("No access to " + uri, e);
+			}
+		}
+
+		@NonNull
+		@Override
+		public String name() {
+			return name;
+		}
+
+		@Override
+		public long length() {
+			return length;
+		}
+	}
+
 	public static void decode(@NonNull String fileName, @NonNull AudioDecodingListener decodeListener) {
 		try {
 			File file = new File(fileName);
 			if (!file.exists()) {
 				throw new java.io.FileNotFoundException(fileName);
 			}
-			String name = file.getName().toLowerCase();
-			String[] components = name.split("\\.");
-			if (components.length < 2) {
-				throw new IOException();
-			}
-			if (!Arrays.asList(SUPPORTED_EXT).contains(components[components.length - 1])) {
-				throw new IOException();
-			}
-			AudioDecoder decoder = new AudioDecoder();
-			decoder.decodeFile(file, decodeListener, QUEUE_INPUT_BUFFER_EFFECTIVE);
+			decode(new FileSource(file), decodeListener);
 		} catch (Exception e) {
 			decodeListener.onError(e);
 		}
+	}
+
+	/**
+	 * Decodes the document at [uri], a recording in a folder the user picked, named [displayName]
+	 * (extension included). Reports to [decodeListener] as [decode] for a file does.
+	 */
+	public static void decodeDocument(
+			@NonNull Context context,
+			@NonNull Uri uri,
+			@NonNull String displayName,
+			@NonNull AudioDecodingListener decodeListener
+	) {
+		try {
+			decode(new DocumentSource(context, uri, displayName), decodeListener);
+		} catch (Exception e) {
+			decodeListener.onError(e);
+		}
+	}
+
+	private static void decode(@NonNull Source source, @NonNull AudioDecodingListener decodeListener)
+			throws IOException {
+		String name = source.name().toLowerCase();
+		String[] components = name.split("\\.");
+		if (components.length < 2) {
+			throw new IOException("No extension: " + source.name());
+		}
+		if (!Arrays.asList(SUPPORTED_EXT).contains(components[components.length - 1])) {
+			throw new IOException("Unsupported format: " + source.name());
+		}
+		AudioDecoder decoder = new AudioDecoder();
+		decoder.decodeFile(source, decodeListener, QUEUE_INPUT_BUFFER_EFFECTIVE);
 	}
 
 	private int calculateSamplesPerFrame() {
 		return (int)(sampleRate / dpPerSec);
 	}
 
-	private void decodeFile(@NonNull final File mInputFile, @NonNull final AudioDecodingListener decodeListener, final int queueType)
+	private void decodeFile(@NonNull final Source mInputFile, @NonNull final AudioDecodingListener decodeListener, final int queueType)
 			throws IOException, OutOfMemoryError, IllegalStateException {
 		gains = new IntArrayList();
 		final MediaExtractor extractor = new MediaExtractor();
 		MediaFormat format = null;
 		int i;
 
-		extractor.setDataSource(mInputFile.getPath());
+		mInputFile.open(extractor);
 		int numTracks = extractor.getTrackCount();
 		// find and select the first audio track present in the file.
 		for (i = 0; i < numTracks; i++) {
@@ -108,17 +211,17 @@ public class AudioDecoder {
 		}
 
 		if (i == numTracks || format == null) {
-			throw new IOException("No audio track found in " + mInputFile.toString());
+			throw new IOException("No audio track found in " + mInputFile.name());
 		}
 		try {
 			channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
 		} catch (Exception e) {
-			throw new IOException("Could not read channel count from " + mInputFile.getName(), e);
+			throw new IOException("Could not read channel count from " + mInputFile.name(), e);
 		}
 		try {
 			sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
 		} catch (Exception e) {
-			throw new IOException("Could not read sample rate from " + mInputFile.getName(), e);
+			throw new IOException("Could not read sample rate from " + mInputFile.name(), e);
 		}
 		try {
 			if (format.containsKey(MediaFormat.KEY_DURATION)) {
@@ -136,10 +239,10 @@ public class AudioDecoder {
 		try {
 			mimeType = format.getString(MediaFormat.KEY_MIME);
 		} catch (Exception e) {
-			throw new IOException("Could not read MIME type from " + mInputFile.getName(), e);
+			throw new IOException("Could not read MIME type from " + mInputFile.name(), e);
 		}
 		if (mimeType == null || mimeType.isEmpty()) {
-			throw new IOException("Empty MIME type for " + mInputFile.getName());
+			throw new IOException("Empty MIME type for " + mInputFile.name());
 		}
 		//Start decoding
 		MediaCodec decoder = MediaCodec.createDecoderByType(mimeType);
@@ -230,7 +333,8 @@ public class AudioDecoder {
 				} catch (IllegalStateException | IllegalArgumentException e) {
 					Timber.e(e);
 				}
-				int curProgress = (int)(100*decoded/(float)totalSize);
+				// A provider may not report the size; the progress then only reaches 100 at the end.
+				int curProgress = totalSize > 0 ? (int)(100*decoded/(float)totalSize) : 0;
 				if (curProgress != percent) {
 					percent = curProgress;
 					decodeListener.onProcessingProgress(percent);

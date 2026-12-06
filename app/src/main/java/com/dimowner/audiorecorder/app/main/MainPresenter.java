@@ -415,7 +415,9 @@ public class MainPresenter implements MainContract.UserActionsListener {
 					//This method Starts or Pause playback.
 					if (FileUtil.isFileInExternalStorage(context, record.getPath())) {
 						if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-							if (view != null) {
+							if (FileUtil.isFileReadable(record.getPath())) {
+								startPlayback();
+							} else if (view != null) {
 								view.showRecordFileNotAvailable(record.getPath());
 							}
 						} else if (isStorageAvailable) {

@@ -19,6 +19,7 @@ package com.dimowner.audiorecorder.util;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -32,6 +33,7 @@ import android.graphics.drawable.Drawable;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
+import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -63,6 +65,7 @@ import com.dimowner.audiorecorder.ARApplication;
 import com.dimowner.audiorecorder.AppConstants;
 import com.dimowner.audiorecorder.Mapper;
 import com.dimowner.audiorecorder.R;
+import com.dimowner.audiorecorder.v2.data.RecordDocumentsKt;
 import com.dimowner.audiorecorder.app.lostrecords.LostRecordsActivity;
 import com.dimowner.audiorecorder.app.lostrecords.RecordItem;
 import com.dimowner.audiorecorder.data.database.Record;
@@ -340,13 +343,43 @@ public class AndroidUtils {
 		menuItem.setIcon(null);
 	}
 
-	public static void shareAudioFile(Context context, String sharePath, String name, String format) {
-		if (sharePath != null) {
-			Uri fileUri = FileProvider.getUriForFile(
+	/**
+	 * Uri another app can be granted read access to for a record path. A record kept in a
+	 * user-picked folder already has one — its path is a SAF document Uri, which the documents
+	 * provider lets the app pass on; a plain file goes through the app's FileProvider.
+	 *
+	 * @return null when the file is under no root that {@code provider_paths.xml} declares, e.g. a
+	 * secondary SD card. That is reported as a non-fatal: the roots should cover every place the
+	 * app keeps recordings.
+	 */
+	@Nullable
+	static Uri toShareableUri(Context context, String path) {
+		if (path.startsWith(ContentResolver.SCHEME_CONTENT + "://")) {
+			return Uri.parse(path);
+		}
+		try {
+			return FileProvider.getUriForFile(
 					context,
 					context.getApplicationContext().getPackageName() + ".app_file_provider",
-					new File(sharePath)
+					new File(path)
 			);
+		} catch (IllegalArgumentException e) {
+			Timber.e(e, "No FileProvider root for a record");
+			return null;
+		}
+	}
+
+	private static void showCannotShareRecord(Context context) {
+		Toast.makeText(context, R.string.msg_cannot_share_record, Toast.LENGTH_LONG).show();
+	}
+
+	public static void shareAudioFile(Context context, String sharePath, String name, String format) {
+		if (sharePath != null) {
+			Uri fileUri = toShareableUri(context, sharePath);
+			if (fileUri == null) {
+				showCannotShareRecord(context);
+				return;
+			}
 			Intent share = new Intent(Intent.ACTION_SEND);
 			share.setType("audio/" + format);
 			share.putExtra(Intent.EXTRA_STREAM, fileUri);
@@ -361,23 +394,30 @@ public class AndroidUtils {
 		}
 	}
 
+	/**
+	 * Shares the records that can be shared. When some cannot, the user is told, and the rest are
+	 * still shared.
+	 */
 	public static void shareAudioFiles(Context context, List<String> list) {
+		ArrayList<Uri> files = new ArrayList<>();
+		for(String path : list) {
+			Uri uri = toShareableUri(context, path);
+			if (uri != null) {
+				files.add(uri);
+			}
+		}
+		if (files.size() < list.size()) {
+			showCannotShareRecord(context);
+		}
+		if (files.isEmpty()) {
+			return;
+		}
 		Intent intent = new Intent();
 		intent.setAction(Intent.ACTION_SEND_MULTIPLE);
 		intent.setType("audio/*");
 		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-		ArrayList<Uri> files = new ArrayList<>();
-		for(String path : list) {
-			Uri uri = FileProvider.getUriForFile(
-					context,
-					context.getApplicationContext().getPackageName() + ".app_file_provider",
-					new File(path)
-			);
-			files.add(uri);
-		}
 		intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, files);
-		String text = context.getResources().getQuantityString(R.plurals.share_records_count, list.size(), list.size());
+		String text = context.getResources().getQuantityString(R.plurals.share_records_count, files.size(), files.size());
 		Intent chooser = Intent.createChooser(intent, text);
 		chooser.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		context.startActivity(chooser);
@@ -385,11 +425,11 @@ public class AndroidUtils {
 
 	public static void openAudioFile(Context context, String sharePath, String name) {
 		if (sharePath != null) {
-			Uri fileUri = FileProvider.getUriForFile(
-					context,
-					context.getApplicationContext().getPackageName() + ".app_file_provider",
-					new File(sharePath)
-			);
+			Uri fileUri = toShareableUri(context, sharePath);
+			if (fileUri == null) {
+				showCannotShareRecord(context);
+				return;
+			}
 			Intent intent = new Intent(Intent.ACTION_VIEW);
 			intent.setDataAndType(fileUri, "audio/*");
 			intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -403,7 +443,9 @@ public class AndroidUtils {
 		}
 	}
 
-	public static void showRecordFileNotAvailable(Activity activity, String path) {
+	public static void showRecordFileNotAvailable(Activity activity, String recordPath) {
+		// A recording in a folder the user picked has a document Uri for a path; show it readable.
+		String path = recordPath != null ? RecordDocumentsKt.displayRecordPath(activity, recordPath) : null;
 		String details = activity.getString(R.string.details_file_is_not_available, path != null ? path : "");
 		SpannableString spannable = new SpannableString(details);
 		if (path != null) {

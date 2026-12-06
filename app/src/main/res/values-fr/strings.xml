@@ -82,6 +82,7 @@
 	<string name="all_records_deleted">Tous les enregistrements ont été supprimés avec succès</string>
 	<string name="failed_to_delete_all_records">Échec de la suppression de tous les enregistrements</string>
 	<string name="please_select_record_to_share">Veuillez sélectionner un enregistrement à partager</string>
+	<string name="msg_cannot_share_record">Cet enregistrement ne peut pas être partagé ni ouvert avec une autre application.</string>
     <string name="update_record_name">Mettre à jour le nom</string>
     <string name="update_name_and_description">Mettre à jour le nom et la description</string>
 	<string name="recording">Enregistrement : %s</string>
@@ -173,6 +174,9 @@
     <string name="rec_size">Taille :</string>
 	<string name="rec_created">Créé le :</string>
 	<string name="rec_location">Chemin du fichier :</string>
+	<string name="rec_location_folder_missing">Le dossier n\'existe plus :\n%s</string>
+	<string name="rec_location_not_browsable">Aucun gestionnaire de fichiers ne peut ouvrir ce dossier. Il se trouve dans le stockage propre à l\'application, qu\'Android masque aux autres applications.\n%s</string>
+	<string name="rec_location_no_file_manager">Aucun gestionnaire de fichiers trouvé sur cet appareil.</string>
 	<string name="rec_description">Description</string>
 	<string name="rec_description_hint">Ajouter une description pour cet enregistrement</string>
 	<string name="edit_description">Modifier la description</string>
@@ -458,4 +462,69 @@
     <string name="name_format_preset_date_iso8601">Date ISO 8601</string>
     <string name="name_format_preset_date_long">Date longue</string>
     <string name="name_format_preset_custom">Personnalisé</string>
+    <string name="records_storage_migration_to_shared">Déplacement des enregistrements vers le dossier des enregistrements</string>
+    <string name="records_storage_migration_to_private">Déplacement des enregistrements vers le dossier de l\'application</string>
+    <string name="storage_location">Emplacement de stockage des enregistrements</string>
+    <string name="storage_location_shared">Dossier des enregistrements</string>
+    <string name="storage_location_shared_summary">Les enregistrements restent sur votre appareil si vous désinstallez l\'application ou effacez ses données. Les autres applications peuvent les voir.</string>
+    <string name="storage_location_private">Dossier de l\'application</string>
+    <string name="storage_location_private_summary">Masqués pour les autres applications, mais les enregistrements sont supprimés si vous désinstallez l\'application ou effacez ses données.</string>
+    <string name="storage_location_private_warning">Les enregistrements conservés dans le dossier de l\'application ne peuvent pas être récupérés après la désinstallation de l\'application ou l\'effacement de ses données.</string>
+    <string name="storage_location_move_notice">Les enregistrements déjà effectués seront déplacés vers le nouvel emplacement.</string>
+    <string name="storage_location_current">Actuel</string>
+    <string name="storage_location_update_explanation">Choisissez où conserver vos enregistrements. Ils se trouvent actuellement dans le dossier de l\'application et seront donc supprimés si vous désinstallez l\'application ou effacez ses données. Déplacez-les vers le dossier des enregistrements pour les conserver sur votre appareil.</string>
+    <string name="records_storage_migration_to_custom_folder">Déplacement des enregistrements vers %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Déplacement des enregistrements vers le dossier choisi</string>
+    <string name="storage_location_custom">Dossier de votre choix</string>
+    <string name="storage_location_custom_summary">N\'importe quel dossier de cet appareil, y compris sur une carte SD. Les enregistrements y restent si vous désinstallez l\'application.</string>
+    <string name="storage_location_custom_folder_name">Dossier : %1$s</string>
+    <string name="storage_location_custom_unreachable">L\'application n\'a plus accès à ce dossier. Les nouveaux enregistrements restent dans le dossier de l\'application jusqu\'à ce que vous le choisissiez à nouveau.</string>
+    <string name="storage_location_shared_permission_needed">L\'application n\'est pas autorisée à enregistrer dans ce dossier. Les enregistrements restent dans le dossier de l\'application et seront déplacés ici dès que vous autoriserez l\'accès.</string>
+    <string name="storage_location_shared_allow_access">Autoriser l\'accès</string>
+    <string name="storage_location_shared_unavailable">L\'application ne peut pas enregistrer dans ce dossier pour le moment. Les enregistrements restent dans le dossier de l\'application et seront déplacés ici dès qu\'il fonctionnera à nouveau.</string>
+    <string name="storage_location_custom_pick_notice">Choisissez ensuite le dossier. Les enregistrements déjà effectués y seront déplacés.</string>
+    <string name="storage_location_custom_choose">Choisir un dossier</string>
+    <string name="storage_location_custom_pick_failed">Impossible d\'enregistrer dans ce dossier. Choisissez-en un autre.</string>
+    <string name="storage_location_custom_pick_cloud">Les dossiers cloud tels que Google Drive ne sont pas pris en charge. Choisissez un dossier sur cet appareil ou une carte SD.</string>
+    <string name="storage_migration_incomplete">Certains enregistrements n\'ont pas pu être déplacés. Ils sont toujours en sécurité dans leur dossier actuel ; le déplacement sera retenté.</string>
+    <string name="storage_migration_no_space">Espace libre insuffisant pour déplacer tous les enregistrements. Libérez de l\'espace et réessayez.</string>
+    <string name="storage_migration_left_behind">Certains enregistrements n\'ont pas pu être déplacés et restent là où ils étaient. Vous pouvez réessayer dans les Paramètres.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">%d enregistrement n\'a pas pu être déplacé ici. Il reste là où il était et peut toujours être lu.</item>
+        <item quantity="other">%d enregistrements n\'ont pas pu être déplacés ici. Ils restent là où ils étaient et peuvent toujours être lus.</item>
+    </plurals>
+    <string name="storage_move_try_again">Réessayer</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Enregistrement introuvable</string>
+	<string name="lost_records_dialog_title_many">Enregistrements introuvables</string>
+	<string name="lost_records_dialog_message_one">Le fichier audio de « %s » n\'est plus à l\'endroit où il a été enregistré.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d enregistrement de l\'application n\'a plus son fichier audio à l\'endroit où il a été enregistré.</item>
+		<item quantity="other">%d enregistrements de l\'application n\'ont plus leurs fichiers audio à l\'endroit où ils ont été enregistrés.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Cela arrive généralement lorsqu\'un fichier est supprimé, déplacé ou renommé en dehors de l\'application, par exemple dans un gestionnaire de fichiers ou par une application de nettoyage.</string>
+	<string name="error_record_folder_unreachable">Le dossier où cet enregistrement est sauvegardé est inaccessible pour le moment. S\'il se trouve sur une carte SD, vérifiez que la carte est insérée.</string>
+	<string name="record_read_access_title">Autoriser l\'accès pour lire cet enregistrement</string>
+	<string name="record_read_access_message">Cet enregistrement a été modifié en dehors d\'Audio Recorder, par exemple renommé dans un gestionnaire de fichiers. Android ne laisse désormais l\'application l\'ouvrir qu\'avec l\'accès aux fichiers audio de l\'appareil.</string>
+	<string name="error_record_read_denied">Android ne laisse pas Audio Recorder ouvrir cet enregistrement. Il a été modifié en dehors de l\'application, par exemple renommé dans un gestionnaire de fichiers.</string>
+	<string name="msg_record_read_permission_refused">Les enregistrements modifiés en dehors de l\'application ne peuvent être lus qu\'avec l\'accès aux fichiers audio. Vous pouvez l\'autoriser dans les Paramètres.</string>
+	<string name="btn_review">Voir</string>
+	<string name="btn_not_now">Plus tard</string>
+	<string name="lost_records_screen_title">Enregistrements manquants</string>
+	<string name="lost_records_explanation">Ces enregistrements figurent toujours dans l\'application, mais leurs fichiers audio ne sont plus à l\'emplacement indiqué.</string>
+	<string name="lost_records_causes_title">Pourquoi cela arrive</string>
+	<string name="lost_records_cause_moved">Le fichier a été supprimé, déplacé ou renommé dans un gestionnaire de fichiers ou une autre application.</string>
+	<string name="lost_records_cause_cleaner">Une application de nettoyage ou d\'économie d\'espace l\'a supprimé.</string>
+	<string name="lost_records_cause_storage">La carte SD ou le stockage qui le contenait a été retiré.</string>
+	<string name="lost_records_actions_title">Que pouvez-vous faire</string>
+	<string name="lost_records_action_restore">Si vous avez encore le fichier, remettez-le à l\'emplacement indiqué, sous le même nom. L\'enregistrement pourra de nouveau être lu.</string>
+	<string name="lost_records_action_remove">Si le fichier a définitivement disparu, retirez l\'enregistrement de la liste.</string>
+	<string name="lost_records_last_location">Dernier emplacement : %s</string>
+	<string name="btn_remove">Retirer</string>
+	<string name="btn_remove_all">Tout retirer</string>
+	<string name="lost_records_remove_title">Retirer de la liste</string>
+	<string name="lost_records_remove_one">Retirer « %s » de la liste des enregistrements ?</string>
+	<string name="lost_records_remove_all">Retirer tous les enregistrements manquants de la liste des enregistrements ?</string>
+	<string name="lost_records_empty">Aucun enregistrement manquant</string>
 </resources>

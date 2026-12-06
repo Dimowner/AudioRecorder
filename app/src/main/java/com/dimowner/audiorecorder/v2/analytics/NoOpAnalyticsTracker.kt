@@ -21,6 +21,56 @@ class NoOpAnalyticsTracker @Inject constructor() : AnalyticsTracker {
         Timber.v(error, "NoOpAnalyticsTracker: trackDbMigrationFailed")
     }
 
+    override fun trackStorageMigrationStarted(target: String, recordCount: Int) {
+        Timber.v("NoOpAnalyticsTracker: trackStorageMigrationStarted: target=$target, recordCount=$recordCount")
+    }
+
+    override fun trackStorageMigrationSuccess(
+        movedRecordCount: Int,
+        skippedRecordCount: Int,
+        durationMs: Long,
+    ) {
+        Timber.v("NoOpAnalyticsTracker: trackStorageMigrationSuccess: movedRecordCount=$movedRecordCount, skippedRecordCount=$skippedRecordCount, durationMs=$durationMs")
+    }
+
+    override fun trackStorageMigrationFailed(
+        error: Throwable,
+        movedRecordCount: Int,
+        failedStageTop: String,
+        parkedCount: Int,
+    ) {
+        Timber.v(
+            error,
+            "NoOpAnalyticsTracker: trackStorageMigrationFailed: movedRecordCount=$movedRecordCount," +
+                " failedStageTop=$failedStageTop, parkedCount=$parkedCount",
+        )
+    }
+
+    override fun trackStorageMoveRecordFailed(
+        stage: String,
+        error: String,
+        extension: String,
+        destination: String,
+        attempt: Int,
+    ) {
+        Timber.v(
+            "NoOpAnalyticsTracker: trackStorageMoveRecordFailed: stage=%s, error=%s, extension=%s," +
+                " destination=%s, attempt=%d",
+            stage, error, extension, destination, attempt,
+        )
+    }
+
+    override fun trackStorageMoveRecordParked(reason: String, stage: String, extension: String) {
+        Timber.v(
+            "NoOpAnalyticsTracker: trackStorageMoveRecordParked: reason=%s, stage=%s, extension=%s",
+            reason, stage, extension,
+        )
+    }
+
+    override fun trackStartupJobDisabled(job: String, exitReason: String, strikes: Int) {
+        Timber.v("NoOpAnalyticsTracker: trackStartupJobDisabled: job=%s, exitReason=%s, strikes=%d", job, exitReason, strikes)
+    }
+
     override fun trackSwitchToAppV2() {
         Timber.v("NoOpAnalyticsTracker: trackSwitchToAppV2")
     }
@@ -79,5 +129,9 @@ class NoOpAnalyticsTracker @Inject constructor() : AnalyticsTracker {
             failure.errorClass,
             failure.errorMessage,
         )
+    }
+
+    override fun trackRecordReadPermissionAnswered(outcome: RecordReadPermissionOutcome, format: String) {
+        Timber.v("NoOpAnalyticsTracker: trackRecordReadPermissionAnswered: outcome=${outcome.label}, format=$format")
     }
 }

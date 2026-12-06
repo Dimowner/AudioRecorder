@@ -21,6 +21,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import org.mp4parser.muxer.FileDataSourceImpl
 import org.mp4parser.muxer.Movie
 import org.mp4parser.muxer.builder.DefaultMp4Builder
@@ -30,6 +31,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -62,7 +64,25 @@ import javax.inject.Singleton
  *   re-framed as a standalone AMR file and muxed back into a valid 3GP container.
  */
 @Singleton
-class BrokenRecordRestorer @Inject constructor() {
+class BrokenRecordRestorer @Inject constructor(
+    private val scratchDirProvider: ScratchDirProvider,
+) {
+
+    /**
+     * Location for an intermediate file derived from [file] — extracted elementary streams and
+     * rebuilt containers, named after the recording they come from.
+     *
+     * These deliberately do not sit next to the recording. Once recordings live in shared storage,
+     * MediaProvider validates each new file's extension against the collection it is created in
+     * and rejects `.aac` and `.amr`, and a half-rebuilt container has no business appearing in the
+     * user's file browser. [replaceFile] already falls back to a copy when the final rename
+     * crosses a mount boundary, which it now always does.
+     *
+     * Falls back to the recording's own directory when scratch storage is unavailable, which
+     * preserves the previous behaviour rather than failing the restore outright.
+     */
+    private fun scratchFile(file: File, name: String): File =
+        File(scratchDirProvider.get() ?: file.parentFile, name)
 
     /**
      * Attempts to restore a broken audio recording file.
@@ -73,12 +93,24 @@ class BrokenRecordRestorer @Inject constructor() {
      * @param filePath Path to the broken audio file
      * @param sampleRate Sample rate from the database record (required for WAV and 3GP)
      * @param channelCount Channel count from the database record (required for WAV)
+     * @param keepFrameIndex Keep the [AacFrameIndex] sidecar of an MPEG-4 recording even when it
+     *   is restored. For a caller that restores a copy of the recording rather than the recording
+     *   itself (a document in a picked folder): until the copy has been written back, the
+     *   recording is still broken and the sidecar is the only thing it can be rebuilt from. That
+     *   caller deletes the sidecar itself once the write-back is done.
+     * @param recordId The record the file belongs to, whose [claimed][AacFrameIndex.claim]
+     *   sidecar is looked for first; [AacFrameIndex.NO_RECORD] for the file name alone.
+     * @param matchFrameIndexByName Whether a sidecar found by the file's name may be used (and
+     *   deleted). False when the name may be another recording's, see [AacFrameIndex.find].
      * @return RestoreResult indicating success or failure
      */
     fun restoreFile(
         filePath: String,
         sampleRate: Int = 0,
         channelCount: Int = 0,
+        keepFrameIndex: Boolean = false,
+        recordId: Long = AacFrameIndex.NO_RECORD,
+        matchFrameIndexByName: Boolean = true,
     ): RestoreResult {
         val file = File(filePath)
         if (!file.exists() || file.length() == 0L) {
@@ -88,7 +120,7 @@ class BrokenRecordRestorer @Inject constructor() {
         return when {
             file.extension.equals("wav",  ignoreCase = true) -> tryRestoreWavFile(file, sampleRate, channelCount)
             file.extension.equals("3gp",  ignoreCase = true) -> tryRestore3gpContainer(file, sampleRate)
-            else                                              -> tryRestoreMp4Container(file)
+            else -> tryRestoreMp4Container(file, keepFrameIndex, FrameIndexKey(recordId, matchFrameIndexByName))
         }
     }
 
@@ -125,17 +157,21 @@ class BrokenRecordRestorer @Inject constructor() {
      * that would otherwise stay there for good, so the deletion belongs on every restored
      * outcome rather than only on the rebuild that happens to read the index.
      *
-     * A failure keeps the sidecar: it is the only thing a later attempt could rebuild from.
+     * A failure keeps the sidecar: it is the only thing a later attempt could rebuild from. So
+     * does [keepFrameIndex], when [file] is only a copy of the recording, see [restoreFile].
      */
-    private fun tryRestoreMp4Container(file: File): RestoreResult {
-        val result = restoreMp4Container(file)
-        if (result !is RestoreResult.Failed) {
-            AacFrameIndex.delete(file)
+    private fun tryRestoreMp4Container(file: File, keepFrameIndex: Boolean, key: FrameIndexKey): RestoreResult {
+        val result = restoreMp4Container(file, key)
+        if (result !is RestoreResult.Failed && !keepFrameIndex) {
+            AacFrameIndex.delete(file, scratchDirProvider.get(), key.recordId, key.matchByName)
         }
         return result
     }
 
-    private fun restoreMp4Container(file: File): RestoreResult {
+    /** Which [AacFrameIndex] sidecars belong to the file being restored, see [restoreFile]. */
+    private class FrameIndexKey(val recordId: Long, val matchByName: Boolean)
+
+    private fun restoreMp4Container(file: File, key: FrameIndexKey): RestoreResult {
         val directReadResult = tryReadWithExtractor(file.absolutePath)
         if (directReadResult != null) {
             Timber.d("File is already readable by MediaExtractor: ${file.absolutePath}, duration: ${directReadResult}μs")
@@ -148,7 +184,7 @@ class BrokenRecordRestorer @Inject constructor() {
         // The sample table [AacCodecRecorderV2] mirrored while recording is the only source of
         // exact frame boundaries, so it is tried before anything that has to infer them.
         Timber.d("Re-mux failed, attempting frame-index rebuild: ${file.absolutePath}")
-        val indexedResult = tryRestoreWithFrameIndex(file)
+        val indexedResult = tryRestoreWithFrameIndex(file, key)
         if (indexedResult !is RestoreResult.Failed) return indexedResult
 
         Timber.d("Frame-index rebuild unavailable (${indexedResult.error}), attempting mp4parser fallback")
@@ -168,12 +204,12 @@ class BrokenRecordRestorer @Inject constructor() {
      * derived from the AAC frame length. The muxer buffers its `mdat` writes, so the payload on
      * disk usually stops short of the index; the rebuild simply ends at the last complete frame.
      */
-    private fun tryRestoreWithFrameIndex(file: File): RestoreResult {
-        val index = AacFrameIndex.openReader(file)
+    private fun tryRestoreWithFrameIndex(file: File, key: FrameIndexKey): RestoreResult {
+        val index = AacFrameIndex.openReader(file, scratchDirProvider.get(), key.recordId, key.matchByName)
             ?: return RestoreResult.Failed("No AAC frame index alongside ${file.name}")
 
-        val tempAacFile = File(file.parent, "${file.nameWithoutExtension}_raw.aac")
-        val tempMp4File = File(file.parent, "${file.nameWithoutExtension}_restored.${file.extension}")
+        val tempAacFile = scratchFile(file, "${file.nameWithoutExtension}_raw.aac")
+        val tempMp4File = scratchFile(file, "${file.nameWithoutExtension}_restored.${file.extension}")
         return try {
             if (!extractMdatPayload(file, tempAacFile)) {
                 return RestoreResult.Failed("Could not extract audio data from broken file")
@@ -471,7 +507,7 @@ class BrokenRecordRestorer @Inject constructor() {
     //TODO: Looks like this remux only rewrites only one track. What if the track has more that one track?
     //TODO: Need to test this.
     private fun tryRemuxFile(file: File): RestoreResult {
-        val tempFile = File(file.parent, "${file.nameWithoutExtension}_restored.${file.extension}")
+        val tempFile = scratchFile(file, "${file.nameWithoutExtension}_restored.${file.extension}")
         val extractor = MediaExtractor()
 
         return try {
@@ -583,8 +619,8 @@ class BrokenRecordRestorer @Inject constructor() {
         val codec = if (isWb) "AMR-WB" else "AMR-NB"
         Timber.d("Restoring 3GP file as $codec (sampleRate=$sampleRate): ${file.absolutePath}")
 
-        val rawAmrFile = File(file.parent, "${file.nameWithoutExtension}_raw.amr")
-        val restoredFile = File(file.parent, "${file.nameWithoutExtension}_restored.3gp")
+        val rawAmrFile = scratchFile(file, "${file.nameWithoutExtension}_raw.amr")
+        val restoredFile = scratchFile(file, "${file.nameWithoutExtension}_restored.3gp")
 
         return try {
             // Step 1: Extract raw AMR payload from the mdat atom
@@ -595,7 +631,7 @@ class BrokenRecordRestorer @Inject constructor() {
             Timber.d("3GP: extracted ${rawAmrFile.length()} bytes from mdat atom")
 
             // Step 2: Build a valid standalone AMR file by prepending the magic header
-            val amrFile = File(file.parent, "${file.nameWithoutExtension}.amr")
+            val amrFile = scratchFile(file, "${file.nameWithoutExtension}.amr")
             val built = buildAmrFile(rawAmrFile, amrFile, isWb)
             if (!built) {
                 return RestoreResult.Failed("3GP: could not build a valid AMR stream from extracted data")
@@ -618,7 +654,7 @@ class BrokenRecordRestorer @Inject constructor() {
         } finally {
             rawAmrFile.delete()
             // amrFile may not exist if buildAmrFile failed — delete silently
-            File(file.parent, "${file.nameWithoutExtension}.amr").delete()
+            scratchFile(file, "${file.nameWithoutExtension}.amr").delete()
             restoredFile.delete()
         }
     }
@@ -795,8 +831,8 @@ class BrokenRecordRestorer @Inject constructor() {
      */
     @Suppress("TooGenericExceptionCaught")
     private fun tryRestoreWithMp4Parser(file: File): RestoreResult {
-        val tempAacFile = File(file.parent, "${file.nameWithoutExtension}_raw.aac")
-        val tempMp4File = File(file.parent, "${file.nameWithoutExtension}_restored.${file.extension}")
+        val tempAacFile = scratchFile(file, "${file.nameWithoutExtension}_raw.aac")
+        val tempMp4File = scratchFile(file, "${file.nameWithoutExtension}_restored.${file.extension}")
 
         return try {
             // Step 1: Extract raw AAC data from the broken MPEG-4 file
@@ -1180,12 +1216,35 @@ class BrokenRecordRestorer @Inject constructor() {
      * Tries rename first, falls back to copy.
      */
     //TODO: move this to File Utils and cover with unit tests.
+    /**
+     * Puts the rebuilt [source] in place of the broken [target], never leaving [target] missing or
+     * half-written: whatever fails, either the broken original or the complete rebuild is there.
+     *
+     * On one volume a rename replaces [target] in a single step. Rebuilds are made in scratch
+     * storage, which is another volume than shared storage, so for a recording there the rebuild is
+     * first copied next to [target] under a hidden name, checked, and only then renamed over it.
+     *
+     * @throws IOException when [target] could not be replaced; it is then still the original.
+     */
     private fun replaceFile(source: File, target: File) {
-        if (target.delete() && source.renameTo(target)) {
+        // rename(2) replaces an existing target atomically, so the original is never deleted first.
+        if (source.renameTo(target)) {
             return
         }
-        // If rename failed, try copy
-        source.copyTo(target, overwrite = true)
+        val suffix = if (target.extension.isEmpty()) "" else ".${target.extension}"
+        val staged = File(target.parentFile, ".${target.nameWithoutExtension}.restoring$suffix")
+        try {
+            source.copyTo(staged, overwrite = true)
+            if (staged.length() != source.length()) {
+                throw IOException("Copy of the restored file is ${staged.length()} bytes, expected ${source.length()}")
+            }
+            if (!staged.renameTo(target)) {
+                throw IOException("Could not move the restored file over ${target.absolutePath}")
+            }
+        } catch (e: Exception) {
+            staged.delete()
+            throw e
+        }
         source.delete()
     }
 

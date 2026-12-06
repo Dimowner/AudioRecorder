@@ -101,6 +101,7 @@
 	<string name="all_records_deleted">Tutte le registrazioni eliminate con successo</string>
 	<string name="failed_to_delete_all_records">Impossibile eliminare tutte le registrazioni</string>
 	<string name="please_select_record_to_share">Seleziona una registrazione da condividere</string>
+	<string name="msg_cannot_share_record">Questa registrazione non può essere condivisa né aperta con un\'altra app.</string>
     <string name="update_record_name">Aggiorna nome</string>
     <string name="update_name_and_description">Aggiorna nome e descrizione</string>
 	<string name="recording">Registrazione: %s</string>
@@ -192,6 +193,9 @@
     <string name="rec_size">Dimensione:</string>
 	<string name="rec_created">Creato:</string>
 	<string name="rec_location">Posizione file:</string>
+	<string name="rec_location_folder_missing">La cartella non esiste più:\n%s</string>
+	<string name="rec_location_not_browsable">Nessun file manager può aprire questa cartella. Si trova nella memoria riservata dell\'app, che Android nasconde alle altre app.\n%s</string>
+	<string name="rec_location_no_file_manager">Nessun file manager trovato su questo dispositivo.</string>
 	<string name="rec_description">Descrizione</string>
 	<string name="rec_description_hint">Aggiungi una descrizione per questa registrazione</string>
 	<string name="edit_description">Modifica descrizione</string>
@@ -487,4 +491,69 @@
     <string name="name_format_preset_date_iso8601">Data ISO 8601</string>
     <string name="name_format_preset_date_long">Data estesa</string>
     <string name="name_format_preset_custom">Personalizzato</string>
+    <string name="records_storage_migration_to_shared">Spostamento delle registrazioni nella cartella delle registrazioni</string>
+    <string name="records_storage_migration_to_private">Spostamento delle registrazioni nella cartella dell\'app</string>
+    <string name="storage_location">Posizione di archiviazione delle registrazioni</string>
+    <string name="storage_location_shared">Cartella delle registrazioni</string>
+    <string name="storage_location_shared_summary">Le registrazioni restano sul dispositivo se disinstalli l\'app o ne cancelli i dati. Le altre app possono vederle.</string>
+    <string name="storage_location_private">Cartella dell\'app</string>
+    <string name="storage_location_private_summary">Nascoste alle altre app, ma le registrazioni vengono eliminate se disinstalli l\'app o ne cancelli i dati.</string>
+    <string name="storage_location_private_warning">Le registrazioni conservate nella cartella dell\'app non possono essere recuperate dopo aver disinstallato l\'app o cancellato i suoi dati.</string>
+    <string name="storage_location_move_notice">Le registrazioni già effettuate verranno spostate nella nuova posizione.</string>
+    <string name="storage_location_current">Attuale</string>
+    <string name="storage_location_update_explanation">Scegli dove conservare le tue registrazioni. Al momento si trovano nella cartella dell\'app, quindi verranno eliminate se disinstalli l\'app o ne cancelli i dati. Spostale nella cartella delle registrazioni per conservarle sul dispositivo.</string>
+    <string name="records_storage_migration_to_custom_folder">Spostamento delle registrazioni in %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Spostamento delle registrazioni nella cartella scelta</string>
+    <string name="storage_location_custom">Cartella a tua scelta</string>
+    <string name="storage_location_custom_summary">Qualsiasi cartella tu scelga su questo dispositivo, anche su una scheda SD. Le registrazioni restano lì se disinstalli l\'app.</string>
+    <string name="storage_location_custom_folder_name">Cartella: %1$s</string>
+    <string name="storage_location_custom_unreachable">L\'app non può più accedere a questa cartella. Le nuove registrazioni restano nella cartella dell\'app finché non la scegli di nuovo.</string>
+    <string name="storage_location_shared_permission_needed">L\'app non ha il permesso di salvare in questa cartella. Le registrazioni restano nella cartella dell\'app e verranno spostate qui quando consentirai l\'accesso.</string>
+    <string name="storage_location_shared_allow_access">Consenti accesso</string>
+    <string name="storage_location_shared_unavailable">Al momento l\'app non può salvare in questa cartella. Le registrazioni restano nella cartella dell\'app e verranno spostate qui quando tornerà a funzionare.</string>
+    <string name="storage_location_custom_pick_notice">Ora scegli la cartella. Le registrazioni già fatte verranno spostate lì.</string>
+    <string name="storage_location_custom_choose">Scegli cartella</string>
+    <string name="storage_location_custom_pick_failed">Non è possibile salvare registrazioni in questa cartella. Scegline un\'altra.</string>
+    <string name="storage_location_custom_pick_cloud">Le cartelle cloud come Google Drive non sono supportate. Scegli una cartella su questo dispositivo o su una scheda SD.</string>
+    <string name="storage_migration_incomplete">Non è stato possibile spostare alcune registrazioni. Sono ancora al sicuro nella cartella attuale; lo spostamento verrà ritentato.</string>
+    <string name="storage_migration_no_space">Spazio libero insufficiente per spostare tutte le registrazioni. Libera spazio e riprova.</string>
+    <string name="storage_migration_left_behind">Non è stato possibile spostare alcune registrazioni, che rimangono dov\'erano. Puoi riprovare nelle Impostazioni.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">Non è stato possibile spostare qui %d registrazione. Rimane dov\'era e si può ancora riprodurre.</item>
+        <item quantity="other">Non è stato possibile spostare qui %d registrazioni. Rimangono dov\'erano e si possono ancora riprodurre.</item>
+    </plurals>
+    <string name="storage_move_try_again">Riprova</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Registrazione non trovata</string>
+	<string name="lost_records_dialog_title_many">Registrazioni non trovate</string>
+	<string name="lost_records_dialog_message_one">Il file audio di «%s» non si trova più dove era stato salvato.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d registrazione nell\'app non ha più il suo file audio dove era stato salvato.</item>
+		<item quantity="other">%d registrazioni nell\'app non hanno più i loro file audio dove erano stati salvati.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Di solito succede quando un file viene eliminato, spostato o rinominato fuori dall\'app, ad esempio in un file manager o da un\'app di pulizia.</string>
+	<string name="error_record_folder_unreachable">La cartella in cui è salvata questa registrazione non è raggiungibile al momento. Se si trova su una scheda SD, controlla che la scheda sia inserita.</string>
+	<string name="record_read_access_title">Consenti l\'accesso per riprodurre questa registrazione</string>
+	<string name="record_read_access_message">Questa registrazione è stata modificata fuori da Audio Recorder, ad esempio rinominata in un file manager. Ora Android consente all\'app di aprirla solo con l\'accesso ai file audio del dispositivo.</string>
+	<string name="error_record_read_denied">Android non consente ad Audio Recorder di aprire questa registrazione. È stata modificata fuori dall\'app, ad esempio rinominata in un file manager.</string>
+	<string name="msg_record_read_permission_refused">Le registrazioni modificate fuori dall\'app si possono riprodurre solo con l\'accesso ai file audio. Puoi consentirlo nelle Impostazioni.</string>
+	<string name="btn_review">Controlla</string>
+	<string name="btn_not_now">Non ora</string>
+	<string name="lost_records_screen_title">Registrazioni mancanti</string>
+	<string name="lost_records_explanation">Queste registrazioni sono ancora nell\'elenco dell\'app, ma i loro file audio non si trovano più nella posizione indicata.</string>
+	<string name="lost_records_causes_title">Perché succede</string>
+	<string name="lost_records_cause_moved">Il file è stato eliminato, spostato o rinominato in un file manager o in un\'altra app.</string>
+	<string name="lost_records_cause_cleaner">Un\'app di pulizia o di risparmio spazio l\'ha rimosso.</string>
+	<string name="lost_records_cause_storage">La scheda SD o la memoria che lo conteneva è stata rimossa.</string>
+	<string name="lost_records_actions_title">Cosa puoi fare</string>
+	<string name="lost_records_action_restore">Se hai ancora il file, rimettilo nella posizione indicata con lo stesso nome. La registrazione tornerà riproducibile.</string>
+	<string name="lost_records_action_remove">Se il file non c\'è più, rimuovi la registrazione dall\'elenco.</string>
+	<string name="lost_records_last_location">Ultima posizione: %s</string>
+	<string name="btn_remove">Rimuovi</string>
+	<string name="btn_remove_all">Rimuovi tutte</string>
+	<string name="lost_records_remove_title">Rimuovi dall\'elenco</string>
+	<string name="lost_records_remove_one">Rimuovere «%s» dall\'elenco delle registrazioni?</string>
+	<string name="lost_records_remove_all">Rimuovere tutte le registrazioni mancanti dall\'elenco delle registrazioni?</string>
+	<string name="lost_records_empty">Nessuna registrazione mancante</string>
 </resources>
