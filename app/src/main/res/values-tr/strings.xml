@@ -99,6 +99,7 @@
 	<string name="all_records_deleted">Bütün kayıtlar silindi</string>
 	<string name="failed_to_delete_all_records">Bütün kayıtlar silinirken bir sorun oluştu</string>
 	<string name="please_select_record_to_share">Paylaşmak için bir kayıt seçin</string>
+	<string name="msg_cannot_share_record">Bu kayıt paylaşılamıyor veya başka bir uygulamayla açılamıyor.</string>
     <string name="update_record_name">İsmi güncelle</string>
     <string name="update_name_and_description">Adı ve açıklamayı güncelle</string>
     <string name="recording">Kayıt alınıyor: %s</string>
@@ -190,6 +191,9 @@
     <string name="rec_size">Boyut:</string>
 	<string name="rec_created">Kayıt tarihi:</string>
 	<string name="rec_location">Dosya konumu:</string>
+	<string name="rec_location_folder_missing">Klasör artık mevcut değil:\n%s</string>
+	<string name="rec_location_not_browsable">Hiçbir dosya yöneticisi bu klasörü açamaz. Klasör, uygulamanın kendi depolama alanında bulunuyor ve Android bunu diğer uygulamalardan gizliyor.\n%s</string>
+	<string name="rec_location_no_file_manager">Bu cihazda dosya yöneticisi bulunamadı.</string>
 	<string name="rec_description">Açıklama</string>
 	<string name="rec_description_hint">Bu kayıt için bir açıklama ekleyin</string>
 	<string name="edit_description">Açıklamayı düzenle</string>
@@ -480,4 +484,69 @@
     <string name="name_format_preset_date_iso8601">Tarih ISO 8601</string>
     <string name="name_format_preset_date_long">Uzun tarih</string>
     <string name="name_format_preset_custom">Özel</string>
+    <string name="records_storage_migration_to_shared">Kayıtlar, Kayıtlar klasörüne taşınıyor</string>
+    <string name="records_storage_migration_to_private">Kayıtlar uygulama klasörüne taşınıyor</string>
+    <string name="storage_location">Kayıtların depolama konumu</string>
+    <string name="storage_location_shared">Kayıtlar klasörü</string>
+    <string name="storage_location_shared_summary">Uygulamayı kaldırsanız veya verilerini temizleseniz de kayıtlar cihazınızda kalır. Diğer uygulamalar bunları görebilir.</string>
+    <string name="storage_location_private">Uygulama klasörü</string>
+    <string name="storage_location_private_summary">Diğer uygulamalardan gizlidir, ancak uygulamayı kaldırırsanız veya verilerini temizlerseniz kayıtlar silinir.</string>
+    <string name="storage_location_private_warning">Uygulama klasöründe saklanan kayıtlar, uygulama kaldırıldıktan veya verileri temizlendikten sonra kurtarılamaz.</string>
+    <string name="storage_location_move_notice">Daha önce yaptığınız kayıtlar yeni konuma taşınacak.</string>
+    <string name="storage_location_current">Geçerli</string>
+    <string name="storage_location_update_explanation">Kayıtlarınızın nerede saklanacağını seçin. Kayıtlarınız şu anda uygulama klasöründe olduğundan, uygulamayı kaldırırsanız veya verilerini temizlerseniz silinir. Cihazınızda kalmaları için kayıtları Kayıtlar klasörüne taşıyın.</string>
+    <string name="records_storage_migration_to_custom_folder">Kayıtlar %1$s klasörüne taşınıyor</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Kayıtlar seçilen klasöre taşınıyor</string>
+    <string name="storage_location_custom">Seçtiğiniz klasör</string>
+    <string name="storage_location_custom_summary">Bu cihazda seçtiğiniz herhangi bir klasör (SD kart dahil). Uygulamayı kaldırsanız da kayıtlar orada kalır.</string>
+    <string name="storage_location_custom_folder_name">Klasör: %1$s</string>
+    <string name="storage_location_custom_unreachable">Uygulama artık bu klasöre erişemiyor. Klasörü yeniden seçene kadar yeni kayıtlar uygulama klasöründe kalır.</string>
+    <string name="storage_location_shared_permission_needed">Uygulamanın bu klasöre kaydetme izni yok. Kayıtlar uygulama klasöründe kalır ve erişime izin verdiğinizde buraya taşınır.</string>
+    <string name="storage_location_shared_allow_access">Erişime izin ver</string>
+    <string name="storage_location_shared_unavailable">Uygulama şu anda bu klasöre kaydedemiyor. Kayıtlar uygulama klasöründe kalır ve klasör yeniden çalıştığında buraya taşınır.</string>
+    <string name="storage_location_custom_pick_notice">Sonraki adımda klasörü seçin. Mevcut kayıtlarınız oraya taşınacak.</string>
+    <string name="storage_location_custom_choose">Klasör seç</string>
+    <string name="storage_location_custom_pick_failed">Bu klasöre kayıt kaydedilemiyor. Başka bir klasör seçin.</string>
+    <string name="storage_location_custom_pick_cloud">Google Drive gibi bulut klasörleri desteklenmez. Bu cihazdaki bir klasörü veya bir SD kartı seçin.</string>
+    <string name="storage_migration_incomplete">Bazı kayıtlar taşınamadı. Bunlar geçerli klasörde güvende; taşıma yeniden denenecek.</string>
+    <string name="storage_migration_no_space">Tüm kayıtları taşımak için yeterli boş alan yok. Biraz yer açın ve tekrar deneyin.</string>
+    <string name="storage_migration_left_behind">Bazı kayıtlar taşınamadı ve oldukları yerde kalıyor. Ayarlar\'dan tekrar deneyebilirsiniz.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">%d kayıt buraya taşınamadı. Olduğu yerde kalıyor ve hâlâ oynatılabiliyor.</item>
+        <item quantity="other">%d kayıt buraya taşınamadı. Oldukları yerde kalıyor ve hâlâ oynatılabiliyor.</item>
+    </plurals>
+    <string name="storage_move_try_again">Tekrar dene</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Kayıt bulunamadı</string>
+	<string name="lost_records_dialog_title_many">Kayıtlar bulunamadı</string>
+	<string name="lost_records_dialog_message_one">“%s” kaydının ses dosyası artık kaydedildiği yerde değil.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">Uygulamadaki %d kaydın ses dosyası artık kaydedildiği yerde değil.</item>
+		<item quantity="other">Uygulamadaki %d kaydın ses dosyaları artık kaydedildikleri yerde değil.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Bu genellikle bir dosya uygulamanın dışında, örneğin bir dosya yöneticisinde veya bir temizleme uygulaması tarafından silindiğinde, taşındığında ya da yeniden adlandırıldığında olur.</string>
+	<string name="error_record_folder_unreachable">Bu kaydın kayıtlı olduğu klasöre şu anda erişilemiyor. Klasör bir SD karttaysa kartın takılı olup olmadığını kontrol edin.</string>
+	<string name="record_read_access_title">Bu kaydı oynatmak için erişime izin verin</string>
+	<string name="record_read_access_message">Bu kayıt Audio Recorder dışında değiştirildi, örneğin bir dosya yöneticisinde yeniden adlandırıldı. Android artık uygulamanın onu yalnızca bu cihazdaki ses dosyalarına erişimle açmasına izin veriyor.</string>
+	<string name="error_record_read_denied">Android, Audio Recorder\'ın bu kaydı açmasına izin vermiyor. Kayıt uygulama dışında değiştirildi, örneğin bir dosya yöneticisinde yeniden adlandırıldı.</string>
+	<string name="msg_record_read_permission_refused">Uygulama dışında değiştirilen kayıtlar yalnızca ses dosyalarına erişimle oynatılabilir. Buna Ayarlar\'dan izin verebilirsiniz.</string>
+	<string name="btn_review">İncele</string>
+	<string name="btn_not_now">Şimdi değil</string>
+	<string name="lost_records_screen_title">Eksik kayıtlar</string>
+	<string name="lost_records_explanation">Bu kayıtlar uygulamada hâlâ listeleniyor, ancak ses dosyaları artık gösterilen konumda değil.</string>
+	<string name="lost_records_causes_title">Bu neden olur</string>
+	<string name="lost_records_cause_moved">Dosya bir dosya yöneticisinde veya başka bir uygulamada silindi, taşındı ya da yeniden adlandırıldı.</string>
+	<string name="lost_records_cause_cleaner">Bir temizleme veya yer kazandırma uygulaması dosyayı kaldırdı.</string>
+	<string name="lost_records_cause_storage">Dosyanın bulunduğu SD kart veya depolama birimi çıkarıldı.</string>
+	<string name="lost_records_actions_title">Neler yapabilirsiniz</string>
+	<string name="lost_records_action_restore">Dosya hâlâ sizdeyse aynı adla gösterilen konuma geri koyun. Kayıt yeniden oynatılabilir.</string>
+	<string name="lost_records_action_remove">Dosya artık yoksa kaydı listeden kaldırın.</string>
+	<string name="lost_records_last_location">Son konum: %s</string>
+	<string name="btn_remove">Kaldır</string>
+	<string name="btn_remove_all">Tümünü kaldır</string>
+	<string name="lost_records_remove_title">Listeden kaldır</string>
+	<string name="lost_records_remove_one">“%s” kayıt listesinden kaldırılsın mı?</string>
+	<string name="lost_records_remove_all">Tüm eksik kayıtlar kayıt listesinden kaldırılsın mı?</string>
+	<string name="lost_records_empty">Eksik kayıt yok</string>
 </resources>

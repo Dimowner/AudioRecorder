@@ -15,6 +15,7 @@
  */
 package com.dimowner.audiorecorder.v2.audio
 
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import com.dimowner.audiorecorder.v2.audio.BrokenRecordRestorer.Companion.AMR_FT_NO_DATA
 import com.dimowner.audiorecorder.v2.audio.BrokenRecordRestorer.Companion.AMR_NB_MAGIC
 import com.dimowner.audiorecorder.v2.audio.BrokenRecordRestorer.Companion.AMR_NB_MAX_SPEECH_FT
@@ -52,7 +53,7 @@ class BrokenRecordRestorer3gpTest {
 
     @Before
     fun setUp() {
-        restorer = BrokenRecordRestorer()
+        restorer = BrokenRecordRestorer(ScratchDirProvider { null })
     }
 
     // -------------------------------------------------------------------------

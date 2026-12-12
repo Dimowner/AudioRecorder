@@ -56,6 +56,10 @@ import com.dimowner.audiorecorder.app.settings.SettingsContract;
 import com.dimowner.audiorecorder.app.settings.SettingsPresenter;
 import com.dimowner.audiorecorder.data.database.TrashDataSource;
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsEntryPoint;
+import com.dimowner.audiorecorder.v2.data.FileDataSource;
+import com.dimowner.audiorecorder.v2.data.RecordsTrash;
+import com.dimowner.audiorecorder.v2.di.FileDataSourceEntryPoint;
+import com.dimowner.audiorecorder.v2.di.RecordsTrashEntryPoint;
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsTracker;
 import com.dimowner.audiorecorder.v2.data.room.AppDatabase;
 import com.dimowner.audiorecorder.v2.data.room.RecordDao;
@@ -107,8 +111,30 @@ public class Injector {
 				provideRecordDao(context),
 				provideFileRepository(context),
 				providePrefs(context),
-				provideLoadingTasksQueue()
+				provideLoadingTasksQueue(),
+				entity -> provideRecordsTrash(context).restore(entity),
+				paths -> provideFileDataSourceV2(context).findMissingRecordFiles(paths)
 		);
+	}
+
+	/**
+	 * Provides V2's {@link FileDataSource}. V1 lists the same records, including those in a folder
+	 * the user picked ({@code content://} paths), so it must decide which are lost by V2's rule.
+	 */
+	public FileDataSource provideFileDataSourceV2(Context context) {
+		return EntryPointAccessors
+				.fromApplication(context.getApplicationContext(), FileDataSourceEntryPoint.class)
+				.fileDataSource();
+	}
+
+	/**
+	 * Provides V2's {@link RecordsTrash}, which renames a trashed file back on restore. V1 shares
+	 * the Room records table, so it must restore through it too.
+	 */
+	public RecordsTrash provideRecordsTrash(Context context) {
+		return EntryPointAccessors
+				.fromApplication(context.getApplicationContext(), RecordsTrashEntryPoint.class)
+				.recordsTrash();
 	}
 
 	private LocalRepositoryImpl provideLocalRepositoryImpl(Context context) {

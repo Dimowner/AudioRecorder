@@ -102,6 +102,7 @@
 	<string name="all_records_deleted">All records deleted successfully</string>
 	<string name="failed_to_delete_all_records">Failed to delete all records</string>
 	<string name="please_select_record_to_share">Please select a record to share</string>
+	<string name="msg_cannot_share_record">This recording can\'t be shared or opened with another app.</string>
     <string name="update_record_name">Update name</string>
     <string name="update_name_and_description">Update name and description</string>
 	<string name="recording">Recording: %s</string>
@@ -193,6 +194,9 @@
     <string name="rec_size">Size:</string>
 	<string name="rec_created">Created:</string>
 	<string name="rec_location">File location:</string>
+	<string name="rec_location_folder_missing">The folder no longer exists:\n%s</string>
+	<string name="rec_location_not_browsable">No file manager can open this folder. It is in the app\'s own storage, which Android hides from other apps.\n%s</string>
+	<string name="rec_location_no_file_manager">No file manager found on this device.</string>
 	<string name="rec_description">Description</string>
 	<string name="rec_description_hint">Add a description for this recording</string>
 	<string name="edit_description">Edit description</string>
@@ -330,7 +334,7 @@
 	<string name="error_cant_create_file">Can\'t create file</string>
 	<string name="error_failed_to_start_recording">Failed to start recording</string>
 	<string name="error_invalid_output_file">Invalid output file</string>
-	<string name="error_file_exists">File with this name is already exists!</string>
+	<string name="error_file_exists">A file with this name already exists!</string>
 	<string name="error_failed_to_rename">Failed to rename the record!</string>
 	<string name="error_failed_to_init_recorder">Failed to init the Recorder</string>
 	<string name="error_failed_to_init_player">Failed to init the Player</string>
@@ -445,6 +449,62 @@
     <!-- Database migration -->
     <string name="database_update_in_progress">Database update in progress</string>
 
+    <!-- Shown in the notification while existing recordings are moved to the shared Recordings folder (storage_location_shared) -->
+    <string name="records_storage_migration_to_shared">Moving recordings to the Recordings folder</string>
+    <!-- Shown in the notification while existing recordings are moved to the app folder (storage_location_private) -->
+    <string name="records_storage_migration_to_private">Moving recordings to the app folder</string>
+    <!-- Shown in the notification while existing recordings are moved to the folder the user picked; %1$s is the folder's name -->
+    <string name="records_storage_migration_to_custom_folder">Moving recordings to %1$s</string>
+    <!-- Same as records_storage_migration_to_custom_folder, when the folder's name cannot be read -->
+    <string name="records_storage_migration_to_custom_folder_unnamed">Moving recordings to the chosen folder</string>
+
+    <!-- Settings row for choosing where recordings are kept on the device -->
+    <string name="storage_location">Recordings storage location</string>
+    <!-- Shared Recordings/ (or Music/) folder — outlives an uninstall -->
+    <string name="storage_location_shared">Recordings folder</string>
+    <string name="storage_location_shared_summary">Recordings stay on your device if you uninstall the app or clear its data. Other apps can see them.</string>
+    <!-- App-private folder — removed together with the app -->
+    <string name="storage_location_private">App folder</string>
+    <string name="storage_location_private_summary">Hidden from other apps, but recordings are deleted if you uninstall the app or clear its data.</string>
+    <string name="storage_location_private_warning">Recordings kept in the app folder cannot be recovered after you uninstall the app or clear its data.</string>
+    <!-- A folder the user picks with the system folder picker. Must be on the device's own storage, an SD card included; cloud storage apps such as Google Drive are rejected -->
+    <string name="storage_location_custom">Folder of your choice</string>
+    <string name="storage_location_custom_summary">Any folder you pick on this device, including one on an SD card. Recordings stay there if you uninstall the app.</string>
+    <!-- Names the picked folder; %1$s is the folder's name or path, e.g. "Music/Interviews" -->
+    <string name="storage_location_custom_folder_name">Folder: %1$s</string>
+    <!-- Warning when the picked folder was removed, its SD card unmounted, or access to it revoked -->
+    <string name="storage_location_custom_unreachable">The app can no longer reach this folder. New recordings stay in the app folder until you choose it again.</string>
+    <!-- Warning under the Recordings folder option on Android 10 and older, when the storage permission it needs was refused. Recordings are then kept in the app folder -->
+    <string name="storage_location_shared_permission_needed">The app isn\'t allowed to save to this folder. Recordings are kept in the app folder meanwhile and moved here once you allow access.</string>
+    <!-- Button under that warning; asks for the storage permission, or opens the app's page in system settings once it was refused for good -->
+    <string name="storage_location_shared_allow_access">Allow access</string>
+    <!-- Warning under the Recordings folder option when it cannot be written for another reason, e.g. the storage is full. Recordings are kept in the app folder meanwhile -->
+    <string name="storage_location_shared_unavailable">The app can\'t save to this folder right now. Recordings are kept in the app folder meanwhile and moved here once it works again.</string>
+    <!-- Shown in the storage location dialog when the folder option is selected, before the folder picker opens -->
+    <string name="storage_location_custom_pick_notice">Next, choose the folder. Recordings you already made will be moved there.</string>
+    <!-- Confirm button of the storage location dialog when the folder option is selected; opens the folder picker -->
+    <string name="storage_location_custom_choose">Choose folder</string>
+    <!-- Shown when the picked folder does not accept new files -->
+    <string name="storage_location_custom_pick_cloud">Cloud folders such as Google Drive aren\'t supported. Choose a folder on this device or an SD card.</string>
+    <string name="storage_migration_incomplete">Some recordings could not be moved. They are still safe in their current folder; the move will be retried.</string>
+    <string name="storage_migration_no_space">Not enough free space to move all recordings. Free up some space and try again.</string>
+    <!-- Toast after a move of recordings that gave up on some of them after several tries. They are not lost: they stay in the folder they were in -->
+    <string name="storage_migration_left_behind">Some recordings could not be moved and stay where they were. You can try again in Settings.</string>
+    <!-- Under the storage location in Settings, when the move of existing recordings there gave up on some of them after several tries. They stay in the folder they were in and play from there. Followed by a "Try again" button -->
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">%d recording could not be moved here. It stays where it was and still plays.</item>
+        <item quantity="other">%d recordings could not be moved here. They stay where they were and still play.</item>
+    </plurals>
+    <!-- Button under that message: tries to move those recordings again -->
+    <string name="storage_move_try_again">Try again</string>
+    <string name="storage_location_custom_pick_failed">Recordings can\'t be saved to this folder. Choose another one.</string>
+    <!-- Shown in the storage location dialog, since changing the setting also moves what is already recorded -->
+    <string name="storage_location_move_notice">Recordings you already made will be moved to the new location.</string>
+    <!-- Badge in the storage location dialog on the option where recordings are kept right now -->
+    <string name="storage_location_current">Current</string>
+    <!-- Shown once, after an update, in the storage location dialog to users whose recordings were kept in the app folder before the setting existed -->
+    <string name="storage_location_update_explanation">Choose where to keep your recordings. They are currently in the app folder, so they will be deleted if you uninstall the app or clear its data. Move them to the Recordings folder to keep them on your device.</string>
+
     <!-- Audio Playback Notification channel name -->
     <string name="notification_channel_playback_name">Audio Playback</string>
     <!-- Audio Playback Notification channel description -->
@@ -500,4 +560,37 @@
 	<!-- Label for a divider element that is a space character, U+2423 OPEN BOX -->
 	<string name="name_format_divider_space" translatable="false">␣</string>
 	<string name="name_format_preset_record" translatable="false">Record</string>
+	<!-- Lost records (v2): a recording still listed in the app whose audio file is no longer where it was saved. -->
+	<string name="lost_records_dialog_title_one">Recording not found</string>
+	<string name="lost_records_dialog_title_many">Recordings not found</string>
+	<string name="lost_records_dialog_message_one">The audio file of “%s” is no longer where it was saved.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d recording in the app no longer has its audio file where it was saved.</item>
+		<item quantity="other">%d recordings in the app no longer have their audio files where they were saved.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">This usually happens when a file is deleted, moved or renamed outside the app, for example in a file manager or by a cleaner app.</string>
+	<string name="error_record_folder_unreachable">The folder this recording is saved in cannot be reached right now. If it is on an SD card, check that the card is inserted.</string>
+	<string name="record_read_access_title">Allow access to play this recording</string>
+	<string name="record_read_access_message">This recording was changed outside Audio Recorder, for example renamed in a file manager. Android now lets the app open it only with access to audio files on this device.</string>
+	<string name="error_record_read_denied">Android does not let Audio Recorder open this recording. It was changed outside the app, for example renamed in a file manager.</string>
+	<string name="msg_record_read_permission_refused">Recordings changed outside the app can be played only with access to audio files. You can allow it in Settings.</string>
+	<string name="btn_review">Review</string>
+	<string name="btn_not_now">Not now</string>
+	<string name="lost_records_screen_title">Missing recordings</string>
+	<string name="lost_records_explanation">These recordings are still listed in the app, but their audio files are no longer at the location shown.</string>
+	<string name="lost_records_causes_title">Why this happens</string>
+	<string name="lost_records_cause_moved">The file was deleted, moved or renamed in a file manager or another app.</string>
+	<string name="lost_records_cause_cleaner">A cleaner or storage-saving app removed it.</string>
+	<string name="lost_records_cause_storage">The SD card or storage that held it was removed.</string>
+	<string name="lost_records_actions_title">What you can do</string>
+	<string name="lost_records_action_restore">If you still have the file, put it back at the location shown, with the same name. The recording will play again.</string>
+	<string name="lost_records_action_remove">If the file is gone for good, remove the recording from the list.</string>
+	<!-- %s is the folder and file name where the recording was last saved. -->
+	<string name="lost_records_last_location">Last location: %s</string>
+	<string name="btn_remove">Remove</string>
+	<string name="btn_remove_all">Remove all</string>
+	<string name="lost_records_remove_title">Remove from list</string>
+	<string name="lost_records_remove_one">Remove “%s” from the list of recordings?</string>
+	<string name="lost_records_remove_all">Remove all missing recordings from the list of recordings?</string>
+	<string name="lost_records_empty">No missing recordings</string>
 </resources>

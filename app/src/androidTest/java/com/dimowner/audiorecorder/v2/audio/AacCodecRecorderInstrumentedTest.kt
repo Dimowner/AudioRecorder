@@ -30,11 +30,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.dimowner.audiorecorder.v2.data.ScratchDirProvider
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
@@ -67,7 +69,7 @@ class AacCodecRecorderInstrumentedTest {
         assumeTrue("RECORD_AUDIO is not granted", grantMicPermission())
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        recorder = AacCodecRecorderV2(scope)
+        recorder = AacCodecRecorderV2(scope, ScratchDirProvider { null })
         outputFile = File(context.cacheDir, "codec-recorder-test.m4a").apply {
             delete()
             createNewFile()
@@ -218,15 +220,22 @@ class AacCodecRecorderInstrumentedTest {
         // no sync word - without it there is nothing to rebuild the container from. Both copies
         // happen before the stop, which deletes the sidecar of a recording that ended normally.
         val broken = File(outputFile.parentFile, "codec-recorder-broken.m4a")
-        val brokenIndex = AacFrameIndex.sidecarFile(broken)
+        val brokenIndex = AacFrameIndex.sidecarFile(broken, null)
         outputFile.copyTo(broken, overwrite = true)
-        AacFrameIndex.sidecarFile(outputFile).let { if (it.exists()) it.copyTo(brokenIndex, overwrite = true) }
+        AacFrameIndex.sidecarFile(outputFile, null).let { if (it.exists()) it.copyTo(brokenIndex, overwrite = true) }
         stopAndAwait()
         try {
             assertTrue("no AAC frame index was written while recording", brokenIndex.length() > 0)
             RandomAccessFile(broken, "rw").use { it.setLength(broken.length()) }
-            val result = BrokenRecordRestorer().restoreFile(broken.absolutePath, 44100, 1)
+            val restorer = BrokenRecordRestorer(ScratchDirProvider { null })
+            // Restoring a copy of a document: the sidecar has to survive until it is written back.
+            val result = restorer.restoreFile(broken.absolutePath, 44100, 1, keepFrameIndex = true)
             assertTrue("restore failed: $result", result !is BrokenRecordRestorer.RestoreResult.Failed)
+            assertTrue("the frame index was deleted although asked to keep it", brokenIndex.exists())
+            // Restoring the recording itself (it is readable now) clears the sidecar.
+            val again = restorer.restoreFile(broken.absolutePath, 44100, 1)
+            assertTrue("restored file is not readable: $again", again is BrokenRecordRestorer.RestoreResult.AlreadyReadable)
+            assertFalse("the frame index outlived the restore", brokenIndex.exists())
         } finally {
             broken.delete()
             brokenIndex.delete()

@@ -429,6 +429,10 @@ public class RecordsActivity extends Activity implements RecordsContract.View, V
 		String path = presenter.getActiveRecordPath();
 		if (FileUtil.isFileInExternalStorage(getApplicationContext(), path)) {
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+				if (FileUtil.isFileReadable(path)) {
+					presenter.startPlayback();
+					return true;
+				}
 				AndroidUtils.showRecordFileNotAvailable(this, path);
 				return false;
 			} else if (checkStoragePermissionPlayback()) {

@@ -27,6 +27,7 @@ import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -86,5 +87,59 @@ class RecordTagWriterTest {
             tag.deleteField(FieldKey.COMMENT)
             AudioFileIO.write(audioFile)
         }
+    }
+
+    // ── scratch dir: only for a format that needs a sibling ───────────────────
+
+    // jaudiotagger edits these in place, so a recording of any size is tagged without a copy. M4A is
+    // too, but its writer is guarded and needs a real file, see RecordTagMp4Test.
+    private val formatsEditedInPlace = listOf("mp3", "wav", "flac")
+
+    @Test
+    fun `writeCommentTag tags the file itself, not a copy, for a format edited in place`() {
+        val scratchDir = tempFolder.newFolder("scratch")
+        for (extension in formatsEditedInPlace) {
+            val file = tempFolder.newFile("record.$extension")
+            every { AudioFileIO.read(file) } returns audioFile
+
+            file.writeCommentTag("My recording notes", scratchDir)
+
+            verify(exactly = 1) { AudioFileIO.read(file) }
+            assertEquals("$extension: nothing is copied through scratch", 0, scratchDir.list()!!.size)
+        }
+        verify(exactly = formatsEditedInPlace.size) { tag.setField(FieldKey.COMMENT, "My recording notes") }
+        verify(exactly = 0) { AudioFileIO.read(match<java.io.File> { it.parentFile == scratchDir }) }
+    }
+
+    @Test
+    fun `writeTags tags the file itself, not a copy, for a format edited in place`() {
+        val scratchDir = tempFolder.newFolder("scratch")
+        for (extension in formatsEditedInPlace) {
+            val file = tempFolder.newFile("title.$extension")
+            every { AudioFileIO.read(file) } returns audioFile
+
+            file.writeTags("Meeting", "Jane Doe", scratchDir)
+
+            verify(exactly = 1) { AudioFileIO.read(file) }
+            assertEquals("$extension: nothing is copied through scratch", 0, scratchDir.list()!!.size)
+        }
+        verify(exactly = formatsEditedInPlace.size) { tag.setField(FieldKey.TITLE, "Meeting") }
+        verify(exactly = formatsEditedInPlace.size) { tag.setField(FieldKey.ARTIST, "Jane Doe") }
+        verify(exactly = 0) { AudioFileIO.read(match<java.io.File> { it.parentFile == scratchDir }) }
+    }
+
+    @Test
+    fun `writeCommentTag leaves the file alone when reading its tags fails`() {
+        val scratchDir = tempFolder.newFolder("scratch")
+        testFile.writeText("audio")
+        testFile.setLastModified(1_000_000_000_000L)
+        val modifiedBefore = testFile.lastModified()
+        every { AudioFileIO.read(any<java.io.File>()) } throws RuntimeException("unreadable")
+
+        testFile.writeCommentTag("My recording notes", scratchDir)
+
+        assertEquals("audio", testFile.readText())
+        assertEquals("a failed tagging must not rewrite the recording", modifiedBefore, testFile.lastModified())
+        assertEquals(0, scratchDir.list()!!.size)
     }
 }

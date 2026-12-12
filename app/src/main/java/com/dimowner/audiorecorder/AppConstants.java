@@ -37,12 +37,15 @@ public class AppConstants {
 
 	public static final String PREF_NAME = "com.dimowner.audiorecorder.data.PrefsImpl";
 	public static final String PREF_KEY_IS_APP_V2 = "pref_is_app_v2";
+	/** Written by V2's PrefsV2Impl; V1 clears it when handing over to V2. */
+	public static final String PREF_KEY_IS_RECORDS_STORAGE_MIGRATED = "pref_key_is_records_storage_migrated";
 	public static final String PREF_KEY_IS_LEGACY_APP_USER = "is_legacy_app_user";
 	public static final String PREF_KEY_SWITCH_TO_V2_DIALOG_DISMISSED_TIME = "pref_switch_to_v2_dialog_dismissed_time";
 	public static final String PREF_KEY_IS_FIRST_RUN = "is_first_run";
 	public static final String PREF_KEY_RECORD_COUNTER = "record_counter";
 	public static final String PREF_KEY_KEEP_SCREEN_ON = "keep_screen_on";
 	public static final String PREF_KEY_ACTIVE_RECORD = "active_record";
+	public static final String PREF_KEY_IS_DATABASE_MIGRATED_TO_ROOM = "pref_key_is_database_migrated_to_room";
 	//Recording prefs.
 	public static final String PREF_KEY_SETTING_RECORDING_FORMAT = "setting_recording_format";
 	public static final String PREF_KEY_SETTING_BITRATE = "setting_bitrate";

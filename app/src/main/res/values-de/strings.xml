@@ -101,6 +101,7 @@
 	<string name="all_records_deleted">Alle Aufnahmen erfolgreich gelöscht</string>
 	<string name="failed_to_delete_all_records">Alle Aufnahmen konnten nicht gelöscht werden</string>
 	<string name="please_select_record_to_share">Bitte eine Aufnahme zum Teilen auswählen</string>
+	<string name="msg_cannot_share_record">Diese Aufnahme kann nicht geteilt oder mit einer anderen App geöffnet werden.</string>
     <string name="update_record_name">Namen aktualisieren</string>
     <string name="update_name_and_description">Name und Beschreibung aktualisieren</string>
 	<string name="recording">Aufnahme: %s</string>
@@ -192,6 +193,9 @@
     <string name="rec_size">Größe:</string>
 	<string name="rec_created">Erstellt:</string>
 	<string name="rec_location">Dateispeicherort:</string>
+	<string name="rec_location_folder_missing">Der Ordner existiert nicht mehr:\n%s</string>
+	<string name="rec_location_not_browsable">Kein Dateimanager kann diesen Ordner öffnen. Er liegt im app-eigenen Speicher, den Android vor anderen Apps verbirgt.\n%s</string>
+	<string name="rec_location_no_file_manager">Auf diesem Gerät wurde kein Dateimanager gefunden.</string>
 	<string name="rec_description">Beschreibung</string>
 	<string name="rec_description_hint">Beschreibung für diese Aufnahme hinzufügen</string>
 	<string name="edit_description">Beschreibung bearbeiten</string>
@@ -487,4 +491,69 @@
     <string name="name_format_preset_date_iso8601">Datum ISO 8601</string>
     <string name="name_format_preset_date_long">Datum lang</string>
     <string name="name_format_preset_custom">Benutzerdefiniert</string>
+    <string name="records_storage_migration_to_shared">Aufnahmen werden in den Aufnahmen-Ordner verschoben</string>
+    <string name="records_storage_migration_to_private">Aufnahmen werden in den App-Ordner verschoben</string>
+    <string name="storage_location">Speicherort für Aufnahmen</string>
+    <string name="storage_location_shared">Aufnahmen-Ordner</string>
+    <string name="storage_location_shared_summary">Aufnahmen bleiben auf Ihrem Gerät erhalten, wenn Sie die App deinstallieren oder ihre Daten löschen. Andere Apps können sie sehen.</string>
+    <string name="storage_location_private">App-Ordner</string>
+    <string name="storage_location_private_summary">Für andere Apps nicht sichtbar, aber Aufnahmen werden gelöscht, wenn Sie die App deinstallieren oder ihre Daten löschen.</string>
+    <string name="storage_location_private_warning">Aufnahmen im App-Ordner können nach dem Deinstallieren der App oder dem Löschen ihrer Daten nicht wiederhergestellt werden.</string>
+    <string name="storage_location_move_notice">Bereits vorhandene Aufnahmen werden an den neuen Speicherort verschoben.</string>
+    <string name="storage_location_current">Aktuell</string>
+    <string name="storage_location_update_explanation">Wählen Sie aus, wo Ihre Aufnahmen gespeichert werden sollen. Sie befinden sich derzeit im App-Ordner und werden daher gelöscht, wenn Sie die App deinstallieren oder ihre Daten löschen. Verschieben Sie sie in den Aufnahmen-Ordner, damit sie auf Ihrem Gerät erhalten bleiben.</string>
+    <string name="records_storage_migration_to_custom_folder">Aufnahmen werden nach %1$s verschoben</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Aufnahmen werden in den gewählten Ordner verschoben</string>
+    <string name="storage_location_custom">Ordner deiner Wahl</string>
+    <string name="storage_location_custom_summary">Ein beliebiger Ordner auf diesem Gerät, auch auf einer SD-Karte. Die Aufnahmen bleiben dort, wenn du die App deinstallierst.</string>
+    <string name="storage_location_custom_folder_name">Ordner: %1$s</string>
+    <string name="storage_location_custom_unreachable">Die App hat keinen Zugriff mehr auf diesen Ordner. Neue Aufnahmen bleiben im App-Ordner, bis du ihn erneut auswählst.</string>
+    <string name="storage_location_shared_permission_needed">Die App darf nicht in diesem Ordner speichern. Aufnahmen bleiben so lange im App-Ordner und werden hierher verschoben, sobald du den Zugriff erlaubst.</string>
+    <string name="storage_location_shared_allow_access">Zugriff erlauben</string>
+    <string name="storage_location_shared_unavailable">Die App kann gerade nicht in diesem Ordner speichern. Aufnahmen bleiben so lange im App-Ordner und werden hierher verschoben, sobald er wieder funktioniert.</string>
+    <string name="storage_location_custom_pick_notice">Wähle als Nächstes den Ordner. Vorhandene Aufnahmen werden dorthin verschoben.</string>
+    <string name="storage_location_custom_choose">Ordner wählen</string>
+    <string name="storage_location_custom_pick_failed">In diesem Ordner können keine Aufnahmen gespeichert werden. Wähle einen anderen.</string>
+    <string name="storage_location_custom_pick_cloud">Cloud-Ordner wie Google Drive werden nicht unterstützt. Wähle einen Ordner auf diesem Gerät oder einer SD-Karte.</string>
+    <string name="storage_migration_incomplete">Einige Aufnahmen konnten nicht verschoben werden. Sie sind in ihrem aktuellen Ordner weiterhin sicher; das Verschieben wird erneut versucht.</string>
+    <string name="storage_migration_no_space">Nicht genügend freier Speicherplatz, um alle Aufnahmen zu verschieben. Gib etwas Speicherplatz frei und versuche es erneut.</string>
+    <string name="storage_migration_left_behind">Einige Aufnahmen konnten nicht verschoben werden und bleiben, wo sie waren. Du kannst es in den Einstellungen erneut versuchen.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">%d Aufnahme konnte nicht hierher verschoben werden. Sie bleibt, wo sie war, und lässt sich weiter abspielen.</item>
+        <item quantity="other">%d Aufnahmen konnten nicht hierher verschoben werden. Sie bleiben, wo sie waren, und lassen sich weiter abspielen.</item>
+    </plurals>
+    <string name="storage_move_try_again">Erneut versuchen</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Aufnahme nicht gefunden</string>
+	<string name="lost_records_dialog_title_many">Aufnahmen nicht gefunden</string>
+	<string name="lost_records_dialog_message_one">Die Audiodatei von „%s“ ist nicht mehr dort, wo sie gespeichert wurde.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d Aufnahme in der App hat ihre Audiodatei nicht mehr am Speicherort.</item>
+		<item quantity="other">%d Aufnahmen in der App haben ihre Audiodateien nicht mehr am Speicherort.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Das passiert meist, wenn eine Datei außerhalb der App gelöscht, verschoben oder umbenannt wird, zum Beispiel in einem Dateimanager oder von einer Reinigungs-App.</string>
+	<string name="error_record_folder_unreachable">Der Ordner, in dem diese Aufnahme gespeichert ist, ist gerade nicht erreichbar. Wenn er auf einer SD-Karte liegt, prüfe, ob die Karte eingesetzt ist.</string>
+	<string name="record_read_access_title">Zugriff erlauben, um diese Aufnahme abzuspielen</string>
+	<string name="record_read_access_message">Diese Aufnahme wurde außerhalb von Audio Recorder geändert, zum Beispiel in einem Dateimanager umbenannt. Android lässt die App sie jetzt nur mit Zugriff auf Audiodateien auf diesem Gerät öffnen.</string>
+	<string name="error_record_read_denied">Android lässt Audio Recorder diese Aufnahme nicht öffnen. Sie wurde außerhalb der App geändert, zum Beispiel in einem Dateimanager umbenannt.</string>
+	<string name="msg_record_read_permission_refused">Außerhalb der App geänderte Aufnahmen lassen sich nur mit Zugriff auf Audiodateien abspielen. Du kannst ihn in den Einstellungen erlauben.</string>
+	<string name="btn_review">Ansehen</string>
+	<string name="btn_not_now">Nicht jetzt</string>
+	<string name="lost_records_screen_title">Fehlende Aufnahmen</string>
+	<string name="lost_records_explanation">Diese Aufnahmen sind noch in der App aufgeführt, aber ihre Audiodateien sind nicht mehr am angezeigten Ort.</string>
+	<string name="lost_records_causes_title">Warum das passiert</string>
+	<string name="lost_records_cause_moved">Die Datei wurde in einem Dateimanager oder einer anderen App gelöscht, verschoben oder umbenannt.</string>
+	<string name="lost_records_cause_cleaner">Eine Reinigungs- oder Speicherspar-App hat sie entfernt.</string>
+	<string name="lost_records_cause_storage">Die SD-Karte oder der Speicher, auf dem sie lag, wurde entfernt.</string>
+	<string name="lost_records_actions_title">Was du tun kannst</string>
+	<string name="lost_records_action_restore">Wenn du die Datei noch hast, lege sie mit demselben Namen wieder an den angezeigten Ort. Dann lässt sich die Aufnahme wieder abspielen.</string>
+	<string name="lost_records_action_remove">Wenn die Datei endgültig weg ist, entferne die Aufnahme aus der Liste.</string>
+	<string name="lost_records_last_location">Letzter Ort: %s</string>
+	<string name="btn_remove">Entfernen</string>
+	<string name="btn_remove_all">Alle entfernen</string>
+	<string name="lost_records_remove_title">Aus der Liste entfernen</string>
+	<string name="lost_records_remove_one">„%s“ aus der Liste der Aufnahmen entfernen?</string>
+	<string name="lost_records_remove_all">Alle fehlenden Aufnahmen aus der Liste der Aufnahmen entfernen?</string>
+	<string name="lost_records_empty">Keine fehlenden Aufnahmen</string>
 </resources>

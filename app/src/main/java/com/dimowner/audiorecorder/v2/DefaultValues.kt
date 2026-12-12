@@ -23,6 +23,7 @@ import com.dimowner.audiorecorder.v2.data.model.NameFormat
 import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SampleRate
 import com.dimowner.audiorecorder.v2.data.model.SortOrder
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
 
 object DefaultValues {
     const val IS_APP_V2: Boolean = false
@@ -42,6 +43,12 @@ object DefaultValues {
     val DefaultNameFormat: NameFormat = NameFormat.Record
     val DefaultRecordingFormat: RecordingFormat = RecordingFormat.M4a
     val DefaultSortOrder: SortOrder = SortOrder.DateAsc
+
+    /**
+     * Recordings go to shared storage by default so that they outlive an uninstall or a
+     * "Clear data" — losing recordings that way was the single most common user complaint.
+     */
+    val DefaultStorageLocation: StorageLocation = StorageLocation.PublicRecordings
 
     /** AMR-NB (Adaptive Multi-Rate Narrowband) bitrate (Bits per second) */
     const val MAX_3GP_BITRATE_NB: Int = 12000

@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import com.dimowner.audiorecorder.AppConstantsV2
+import com.dimowner.audiorecorder.data.PrefsImpl
 import com.dimowner.audiorecorder.v2.DefaultValues
 import com.dimowner.audiorecorder.v2.data.model.AudioSource
 import com.dimowner.audiorecorder.v2.data.model.BitRate
@@ -31,6 +32,7 @@ import com.dimowner.audiorecorder.v2.data.model.NameFormatTokenType
 import com.dimowner.audiorecorder.v2.data.model.RecordingFormat
 import com.dimowner.audiorecorder.v2.data.model.SampleRate
 import com.dimowner.audiorecorder.v2.data.model.SortOrder
+import com.dimowner.audiorecorder.v2.data.model.StorageLocation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +110,23 @@ class PrefsV2ImplTest {
     }
 
     @Test
+    fun test_lastLostRecordsCheckTime_isZeroUntilACheckHasRun() {
+        assertEquals(0L, prefs.lastLostRecordsCheckTime)
+
+        prefs.lastLostRecordsCheckTime = 1_762_000_000_000L
+        assertEquals(1_762_000_000_000L, prefs.lastLostRecordsCheckTime)
+    }
+
+    @Test
+    fun test_lastLostRecordsCheckTime_isClearedByAFullReset() {
+        prefs.lastLostRecordsCheckTime = 1_762_000_000_000L
+
+        prefs.fullPreferenceReset()
+
+        assertEquals(0L, prefs.lastLostRecordsCheckTime)
+    }
+
+    @Test
     fun test_recordedRecordId() {
         assertEquals(-1, prefs.recordedRecordId)
 
@@ -178,6 +197,154 @@ class PrefsV2ImplTest {
 
         prefs.isAppV2 = !DefaultValues.IS_APP_V2
         assertEquals(!DefaultValues.IS_APP_V2, prefs.isAppV2)
+    }
+
+    @Test
+    fun test_storageLocation() {
+        // Shared storage is the default on purpose: recordings in the app folder are destroyed by
+        // an uninstall or a "Clear data", which is what users were losing them to.
+        assertEquals(DefaultValues.DefaultStorageLocation, prefs.storageLocation)
+        assertTrue(prefs.storageLocation.isDurable)
+
+        prefs.storageLocation = StorageLocation.Private
+        assertEquals(StorageLocation.Private, prefs.storageLocation)
+    }
+
+    @Test
+    fun test_storageLocation_updatedInstallStaysInAppFolderUntilChosen() {
+        // An install from before the setting has every recording in the app folder.
+        prefs.confirmFirstRunExecuted()
+
+        assertEquals(StorageLocation.Private, prefs.storageLocation)
+        assertFalse(prefs.isStorageLocationChosen)
+    }
+
+    @Test
+    fun test_isStorageLocationChosen_setByChangeStorageLocation() {
+        assertFalse(prefs.isStorageLocationChosen)
+
+        prefs.changeStorageLocation(StorageLocation.PublicRecordings)
+
+        assertTrue(prefs.isStorageLocationChosen)
+    }
+
+    @Test
+    fun test_isSharedStoragePermissionRequested() {
+        assertFalse(prefs.isSharedStoragePermissionRequested)
+
+        prefs.isSharedStoragePermissionRequested = true
+
+        assertTrue(PrefsV2Impl(ApplicationProvider.getApplicationContext()).isSharedStoragePermissionRequested)
+    }
+
+    @Test
+    fun test_confirmStorageLocation_keepingAppFolderHasNothingToMove() {
+        prefs.confirmFirstRunExecuted()
+
+        prefs.confirmStorageLocation(StorageLocation.Private)
+
+        assertEquals(StorageLocation.Private, prefs.storageLocation)
+        assertTrue(prefs.isStorageLocationChosen)
+        assertTrue(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_confirmStorageLocation_choosingRecordingsFolderSchedulesTheMove() {
+        prefs.confirmFirstRunExecuted()
+
+        prefs.confirmStorageLocation(StorageLocation.PublicRecordings)
+
+        assertEquals(StorageLocation.PublicRecordings, prefs.storageLocation)
+        assertTrue(prefs.isStorageLocationChosen)
+        assertFalse(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_confirmStorageLocation_choosingPickedFolderSchedulesTheMove() {
+        prefs.confirmFirstRunExecuted()
+        val folder = "content://com.android.externalstorage.documents/tree/primary%3ARecordings"
+
+        prefs.confirmStorageLocation(StorageLocation.CustomFolder, folder)
+
+        assertEquals(StorageLocation.CustomFolder, prefs.storageLocation)
+        assertEquals(folder, prefs.customStorageFolderUri)
+        assertTrue(prefs.isStorageLocationChosen)
+        assertFalse(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_confirmStorageLocation_keepsAnUnfinishedMovePending() {
+        // A move toward the app folder was scheduled and has not finished yet.
+        prefs.changeStorageLocation(StorageLocation.Private)
+
+        prefs.confirmStorageLocation(StorageLocation.Private)
+
+        assertFalse(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_isDatabaseMigratedToRoom_readsTheLegacyFlag() {
+        // Written only by the legacy prefs; both classes share one SharedPreferences file.
+        val legacyPrefs = PrefsImpl.getInstance(ApplicationProvider.getApplicationContext())
+        legacyPrefs.setDatabaseMigratedToRoom(false)
+        assertFalse(prefs.isDatabaseMigratedToRoom)
+
+        legacyPrefs.setDatabaseMigratedToRoom(true)
+        assertTrue(prefs.isDatabaseMigratedToRoom)
+    }
+
+    @Test
+    fun test_isRecordsStorageMigrated() {
+        // Defaults to false so an existing install moves its recordings on the next launch.
+        assertFalse(prefs.isRecordsStorageMigrated)
+
+        prefs.isRecordsStorageMigrated = true
+        assertTrue(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_changeStorageLocation_schedulesTheMove() {
+        prefs.isRecordsStorageMigrated = true
+
+        prefs.changeStorageLocation(StorageLocation.Private)
+
+        assertEquals(StorageLocation.Private, prefs.storageLocation)
+        assertFalse(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_markRecordsStorageMigrated_refusesAfterTheLocationChanged() {
+        // A run that moved records to shared storage finishes after the user switched back.
+        prefs.changeStorageLocation(StorageLocation.PublicRecordings)
+        prefs.changeStorageLocation(StorageLocation.Private)
+
+        assertFalse(prefs.markRecordsStorageMigrated(StorageLocation.PublicRecordings))
+        assertFalse(prefs.isRecordsStorageMigrated)
+
+        assertTrue(prefs.markRecordsStorageMigrated(StorageLocation.Private))
+        assertTrue(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_markRecordsStorageMigrated_refusesAfterTheCustomFolderChanged() {
+        // A run that moved records into one picked folder finishes after the user picked another.
+        prefs.changeStorageLocation(StorageLocation.CustomFolder, "content://tree/first")
+        prefs.changeStorageLocation(StorageLocation.CustomFolder, "content://tree/second")
+
+        assertFalse(prefs.markRecordsStorageMigrated(StorageLocation.CustomFolder, "content://tree/first"))
+        assertFalse(prefs.isRecordsStorageMigrated)
+
+        assertTrue(prefs.markRecordsStorageMigrated(StorageLocation.CustomFolder, "content://tree/second"))
+        assertTrue(prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun test_customStorageFolderUri_isKeptWhenSwitchingAway() {
+        prefs.changeStorageLocation(StorageLocation.CustomFolder, "content://tree/picked")
+        prefs.changeStorageLocation(StorageLocation.PublicRecordings)
+
+        assertEquals(StorageLocation.PublicRecordings, prefs.storageLocation)
+        assertEquals("content://tree/picked", prefs.customStorageFolderUri)
     }
 
     @Test

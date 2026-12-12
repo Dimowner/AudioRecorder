@@ -83,6 +83,7 @@
 	<string name="all_records_deleted">Всички записи са изтрити</string>
 	<string name="failed_to_delete_all_records">Възникна грешка, записите не са изтрити</string>
 	<string name="please_select_record_to_share">Изберете запис, за да го споделите</string>
+	<string name="msg_cannot_share_record">Този запис не може да бъде споделен или отворен с друго приложение.</string>
 	<string name="update_record_name">Промяна на названието</string>
 	<string name="update_name_and_description">Обновяване на име и описание</string>
 	<string name="recording">Запис: %s</string>
@@ -174,6 +175,9 @@
 	<string name="rec_size">Размер:</string>
 	<string name="rec_created">Създаден:</string>
 	<string name="rec_location">Местоположение на файла:</string>
+	<string name="rec_location_folder_missing">Папката вече не съществува:\n%s</string>
+	<string name="rec_location_not_browsable">Никой файлов мениджър не може да отвори тази папка. Тя е в собственото хранилище на приложението, което Android скрива от другите приложения.\n%s</string>
+	<string name="rec_location_no_file_manager">На това устройство не е намерен файлов мениджър.</string>
 	<string name="rec_description">Описание</string>
 	<string name="rec_description_hint">Добавете описание за този запис</string>
 	<string name="edit_description">Редактиране на описанието</string>
@@ -459,4 +463,69 @@
     <string name="name_format_preset_date_iso8601">Дата ISO 8601</string>
     <string name="name_format_preset_date_long">Дълга дата</string>
     <string name="name_format_preset_custom">Персонализиран</string>
+    <string name="records_storage_migration_to_shared">Преместване на записите в папката за записи</string>
+    <string name="records_storage_migration_to_private">Преместване на записите в папката на приложението</string>
+    <string name="storage_location">Място за съхранение на записите</string>
+    <string name="storage_location_shared">Папка за записи</string>
+    <string name="storage_location_shared_summary">Записите остават на устройството ви, ако деинсталирате приложението или изчистите данните му. Други приложения могат да ги виждат.</string>
+    <string name="storage_location_private">Папка на приложението</string>
+    <string name="storage_location_private_summary">Скрити от други приложения, но записите се изтриват, ако деинсталирате приложението или изчистите данните му.</string>
+    <string name="storage_location_private_warning">Записите, съхранявани в папката на приложението, не могат да бъдат възстановени, след като деинсталирате приложението или изчистите данните му.</string>
+    <string name="storage_location_move_notice">Вече направените записи ще бъдат преместени на новото място.</string>
+    <string name="storage_location_current">Текуща</string>
+    <string name="storage_location_update_explanation">Изберете къде да се съхраняват записите ви. В момента те са в папката на приложението, така че ще бъдат изтрити, ако деинсталирате приложението или изчистите данните му. Преместете ги в папката за записи, за да останат на устройството ви.</string>
+    <string name="records_storage_migration_to_custom_folder">Преместване на записите в %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Преместване на записите в избраната папка</string>
+    <string name="storage_location_custom">Папка по ваш избор</string>
+    <string name="storage_location_custom_summary">Всяка папка, която изберете на това устройство, включително на SD карта. Записите остават там, ако деинсталирате приложението.</string>
+    <string name="storage_location_custom_folder_name">Папка: %1$s</string>
+    <string name="storage_location_custom_unreachable">Приложението вече няма достъп до тази папка. Новите записи остават в папката на приложението, докато не я изберете отново.</string>
+    <string name="storage_location_shared_permission_needed">Приложението няма разрешение да записва в тази папка. Записите остават в папката на приложението и ще бъдат преместени тук, след като разрешите достъпа.</string>
+    <string name="storage_location_shared_allow_access">Разрешаване на достъпа</string>
+    <string name="storage_location_shared_unavailable">В момента приложението не може да записва в тази папка. Записите остават в папката на приложението и ще бъдат преместени тук, когато тя заработи отново.</string>
+    <string name="storage_location_custom_pick_notice">След това изберете папката. Вече направените записи ще бъдат преместени там.</string>
+    <string name="storage_location_custom_choose">Избор на папка</string>
+    <string name="storage_location_custom_pick_failed">Записите не могат да се запазват в тази папка. Изберете друга.</string>
+    <string name="storage_location_custom_pick_cloud">Облачните папки, като Google Drive, не се поддържат. Изберете папка на това устройство или на SD карта.</string>
+    <string name="storage_migration_incomplete">Някои записи не можаха да бъдат преместени. Те са в безопасност в текущата си папка; преместването ще бъде опитано отново.</string>
+    <string name="storage_migration_no_space">Няма достатъчно свободно място за преместване на всички записи. Освободете място и опитайте отново.</string>
+    <string name="storage_migration_left_behind">Някои записи не можаха да бъдат преместени и остават там, където бяха. Можете да опитате отново в Настройки.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">%d запис не можа да бъде преместен тук. Остава там, където беше, и все още се възпроизвежда.</item>
+        <item quantity="other">%d записа не можаха да бъдат преместени тук. Остават там, където бяха, и все още се възпроизвеждат.</item>
+    </plurals>
+    <string name="storage_move_try_again">Опитайте отново</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Записът не е намерен</string>
+	<string name="lost_records_dialog_title_many">Записите не са намерени</string>
+	<string name="lost_records_dialog_message_one">Аудиофайлът на „%s“ вече не е там, където е бил запазен.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d запис в приложението вече няма аудиофайла си там, където е бил запазен.</item>
+		<item quantity="other">%d записа в приложението вече нямат аудиофайловете си там, където са били запазени.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Това обикновено се случва, когато файл е изтрит, преместен или преименуван извън приложението, например във файлов мениджър или от приложение за почистване.</string>
+	<string name="error_record_folder_unreachable">Папката, в която е запазен този запис, в момента е недостъпна. Ако е на SD карта, проверете дали картата е поставена.</string>
+	<string name="record_read_access_title">Разрешете достъп, за да пуснете този запис</string>
+	<string name="record_read_access_message">Този запис е променен извън Audio Recorder, например преименуван във файлов мениджър. Сега Android позволява на приложението да го отвори само с достъп до аудиофайловете на устройството.</string>
+	<string name="error_record_read_denied">Android не позволява на Audio Recorder да отвори този запис. Той е променен извън приложението, например преименуван във файлов мениджър.</string>
+	<string name="msg_record_read_permission_refused">Записи, променени извън приложението, могат да се пускат само с достъп до аудиофайловете. Можете да го разрешите в Настройки.</string>
+	<string name="btn_review">Преглед</string>
+	<string name="btn_not_now">Не сега</string>
+	<string name="lost_records_screen_title">Липсващи записи</string>
+	<string name="lost_records_explanation">Тези записи все още са в списъка на приложението, но аудиофайловете им вече не са на показаното място.</string>
+	<string name="lost_records_causes_title">Защо се случва това</string>
+	<string name="lost_records_cause_moved">Файлът е изтрит, преместен или преименуван във файлов мениджър или в друго приложение.</string>
+	<string name="lost_records_cause_cleaner">Приложение за почистване или пестене на място го е премахнало.</string>
+	<string name="lost_records_cause_storage">SD картата или хранилището, на което е бил, е извадено.</string>
+	<string name="lost_records_actions_title">Какво можете да направите</string>
+	<string name="lost_records_action_restore">Ако все още имате файла, върнете го на показаното място със същото име. Записът отново ще може да се възпроизвежда.</string>
+	<string name="lost_records_action_remove">Ако файлът вече го няма, премахнете записа от списъка.</string>
+	<string name="lost_records_last_location">Последно място: %s</string>
+	<string name="btn_remove">Премахване</string>
+	<string name="btn_remove_all">Премахване на всички</string>
+	<string name="lost_records_remove_title">Премахване от списъка</string>
+	<string name="lost_records_remove_one">Да се премахне ли „%s“ от списъка със записи?</string>
+	<string name="lost_records_remove_all">Да се премахнат ли всички липсващи записи от списъка със записи?</string>
+	<string name="lost_records_empty">Няма липсващи записи</string>
 </resources>

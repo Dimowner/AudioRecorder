@@ -38,10 +38,14 @@ import com.dimowner.audiorecorder.v2.app.records.models.RecordsFilterOptions
 import com.dimowner.audiorecorder.v2.app.records.models.SortDropDownMenuItemId
 import com.dimowner.audiorecorder.v2.app.toInfoCombinedText
 import com.dimowner.audiorecorder.v2.audio.AudioRecorderDelegate
+import com.dimowner.audiorecorder.v2.data.FileDataSource
+import com.dimowner.audiorecorder.v2.data.LostRecordsCheck
 import com.dimowner.audiorecorder.v2.data.PrefsV2
+import com.dimowner.audiorecorder.v2.data.RecordsChangeNotifier
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.analytics.AnalyticsTracker
-import com.dimowner.audiorecorder.v2.data.extensions.checkForLostRecords
+import com.dimowner.audiorecorder.v2.data.extensions.lostRecordIdsToOffer
+import com.dimowner.audiorecorder.v2.data.extensions.recordFileBaseName
 import com.dimowner.audiorecorder.v2.data.model.Record
 import com.dimowner.audiorecorder.v2.data.model.SortOrder
 import com.dimowner.audiorecorder.v2.di.qualifiers.IoDispatcher
@@ -54,7 +58,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import javax.inject.Inject
 
 const val DEFAULT_PAGE_SIZE = 50
@@ -66,6 +69,9 @@ internal class RecordsViewModel @Inject constructor(
     private val audioPlayer: PlayerContractNew.Player,
     private val audioRecorderDelegate: AudioRecorderDelegate,
     private val analyticsTracker: AnalyticsTracker,
+    private val recordsChangeNotifier: RecordsChangeNotifier,
+    private val fileDataSource: FileDataSource,
+    private val lostRecordsCheck: LostRecordsCheck,
     @param:MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationContext context: Context,
@@ -112,6 +118,8 @@ internal class RecordsViewModel @Inject constructor(
      */
     private var searchJob: Job? = null
 
+    private var recordsChangeJob: Job? = null
+
     /**
      * Loads a single page of records honoring [sortOrder], [filter] (including its
      * bookmarked-only dimension) and [searchQuery]. Every list load goes through here so a new
@@ -138,10 +146,17 @@ internal class RecordsViewModel @Inject constructor(
             initState(showPlayPanel)
         }
         audioPlayer.addPlayerCallback(playerCallback)
+        recordsChangeJob = viewModelScope.launch(ioDispatcher) {
+            recordsChangeNotifier.recordsChanged.collect {
+                reloadFirstPage()
+            }
+        }
     }
 
     fun onStop() {
         audioPlayer.removePlayerCallback(playerCallback)
+        recordsChangeJob?.cancel()
+        recordsChangeJob = null
     }
 
     private suspend fun initState(showPlayPanel: Boolean) {
@@ -176,16 +191,35 @@ internal class RecordsViewModel @Inject constructor(
 
         val deletedRecordsCount = recordsDataSource.getMovedToRecycleRecordsCount()
         val filterOptions = recordsDataSource.getFilterOptions()
-        val lostRecords = checkForLostRecords(allLoadedRecords)
-        if (lostRecords.isNotEmpty()) {
-            analyticsTracker.trackLostRecordsDetected(count = lostRecords.size)
-        }
+        // Only the records loaded above: a look at the whole library on every visit would cost too
+        // much. The older ones are covered by the weekly check at app start, see LostRecordsCheck.
+        val missingPaths = fileDataSource.findMissingRecordFiles(allLoadedRecords.map { it.path })
+        val lostRecordCandidates = lostRecordIdsToOffer(
+            loaded = allLoadedRecords,
+            missingPaths = missingPaths,
+            pendingIds = lostRecordsCheck.pendingLostRecordIds,
+        )
+        // The look just made is fresher than the weekly one: a loaded record whose file is there is
+        // no longer pending, or a later visit that does not load it would offer it as lost again.
+        lostRecordsCheck.forget(allLoadedRecords.filter { it.path !in missingPaths }.map { it.id })
 
         val activeRecord: RecordListItem? = if (showPlayPanel && activeRecordId > 0) {
             allLoadedRecords.find { it.id == activeRecordId }?.toRecordListItem(context)
         } else null
 
         withContext(mainDispatcher) {
+            // Once dismissed, not again until the next app start: the dialog on every visit to this
+            // screen, for files the user often deleted on purpose, is what made it a nuisance.
+            // Decided here, on the main thread, so a dismissal made while this refresh was on its
+            // way is not undone by it.
+            val lostRecordIds = lostRecordsCheck.notDismissed(lostRecordCandidates)
+            // Counted when offered to the user, not on each visit that finds them again.
+            if (lostRecordIds.isNotEmpty()) {
+                analyticsTracker.trackLostRecordsDetected(count = lostRecordIds.size)
+            }
+            // Named in the dialog when it is the only one: "Recording X" says more than "1 recording".
+            val lostRecordName = lostRecordIds.singleOrNull()
+                ?.let { id -> allLoadedRecords.find { it.id == id }?.name }
             _state.value = RecordsScreenState(
                 sortOrder = sortOrder,
                 filter = filter,
@@ -199,8 +233,9 @@ internal class RecordsViewModel @Inject constructor(
                 showRecordPlaybackPanel = showPlayPanel && activeRecord != null,
                 isRecording = audioRecorderDelegate.provideAudioRecorder().isRecording,
                 recordedRecordId = prefs.recordedRecordId,
-                showLostRecordsDialog = lostRecords.isNotEmpty(),
-                lostRecords = lostRecords,
+                showLostRecordsDialog = lostRecordIds.isNotEmpty(),
+                lostRecordIds = lostRecordIds,
+                lostRecordName = lostRecordName,
                 hasMoreData = hasMoreData,
                 activeRecord = activeRecord,
                 isSearchActive = isSearchActive,
@@ -489,19 +524,23 @@ internal class RecordsViewModel @Inject constructor(
     fun renameRecord(recordId: Long, newName: String) {
         viewModelScope.launch(ioDispatcher) {
             recordsDataSource.getRecord(recordId)?.let { record ->
-                val currentFile = File(record.path)
+                val currentFileName = fileDataSource.getRecordFileName(record.path) ?: record.name
+                val currentBaseName = currentFileName.substringBeforeLast('.')
+                // The file name the rename gives, see RecordsDataSource.renameRecord.
+                val fileBaseName = recordFileBaseName(newName)
                 // Skip rename if the name hasn't changed
-                if (currentFile.nameWithoutExtension == newName) {
+                if (newName == record.name && fileBaseName == currentBaseName) {
                     _state.value = _state.value.copy(
                         showRenameDialog = false,
                         operationSelectedRecord = null
                     )
                     return@let
                 }
-                // Check if a file with the new name already exists on disk
-                val extension = currentFile.extension
-                val targetFile = File(currentFile.parentFile, "$newName.$extension")
-                if (targetFile.exists() && currentFile.nameWithoutExtension != newName) {
+                // Check if a file with the new name already exists on disk. A name that keeps the
+                // file name (one that differs only in characters a file cannot hold) is not taken.
+                val extension = currentFileName.substringAfterLast('.', missingDelimiterValue = "")
+                val targetName = if (extension.isEmpty()) fileBaseName else "$fileBaseName.$extension"
+                if (fileBaseName != currentBaseName && fileDataSource.isRecordFileNameTaken(record.path, targetName)) {
                     val context: Context = getApplication<Application>().applicationContext
                     emitEvent(
                         RecordsScreenEvent.ShowErrorSnack(
@@ -531,6 +570,12 @@ internal class RecordsViewModel @Inject constructor(
                         }
                     )
                 } else {
+                    val context: Context = getApplication<Application>().applicationContext
+                    emitEvent(
+                        RecordsScreenEvent.ShowErrorSnack(
+                            context.getString(R.string.error_failed_to_rename)
+                        )
+                    )
                     _state.value = _state.value.copy(
                         showRenameDialog = false,
                         operationSelectedRecord = null
@@ -784,6 +829,7 @@ internal class RecordsViewModel @Inject constructor(
             RecordsScreenAction.MultiSelectSaveAsDismiss -> multiSelectSaveAsDismiss()
             is RecordsScreenAction.MultiSelectShare -> multiSelectShare(action.selectedRecords)
             RecordsScreenAction.DismissLostRecordsDialog -> dismissLostRecordsDialog()
+            RecordsScreenAction.ReviewLostRecords -> reviewLostRecords()
             RecordsScreenAction.LoadNextPage -> loadNextPage()
         }
     }
@@ -967,10 +1013,20 @@ internal class RecordsViewModel @Inject constructor(
         }
     }
 
+    /** The user chose to look at the lost records: hands them to the lost-records screen. */
+    fun reviewLostRecords() {
+        lostRecordsCheck.review(_state.value.lostRecordIds)
+        dismissLostRecordsDialog()
+    }
+
     fun dismissLostRecordsDialog() {
+        // Shown now, whether the user looks at the details or not: not offered again until the next
+        // app start, and the next offer of the ones the weekly check found is the next weekly check.
+        lostRecordsCheck.dismiss(_state.value.lostRecordIds)
         _state.value = _state.value.copy(
             showLostRecordsDialog = false,
-            lostRecords = emptyList()
+            lostRecordIds = emptyList(),
+            lostRecordName = null,
         )
     }
 }
@@ -1002,7 +1058,9 @@ data class RecordsScreenState(
     val showSaveAsMultipleDialog: Boolean = false,
     //Lost records
     val showLostRecordsDialog: Boolean = false,
-    val lostRecords: List<Record> = emptyList(),
+    val lostRecordIds: List<Long> = emptyList(),
+    /** Name of the lost record when [lostRecordIds] holds just one that is loaded, else null. */
+    val lostRecordName: String? = null,
     //A record for which some operation requested (rename, save as, delete)
     val operationSelectedRecord: RecordListItem? = null,
     val activeRecord: RecordListItem? = null,
@@ -1077,6 +1135,7 @@ internal sealed class RecordsScreenAction {
     data object MultiSelectMoveToRecycleRequest : RecordsScreenAction()
     data object MultiSelectMoveToRecycleDismiss : RecordsScreenAction()
     data object DismissLostRecordsDialog : RecordsScreenAction()
+    data object ReviewLostRecords : RecordsScreenAction()
     data object LoadNextPage : RecordsScreenAction()
 }
 

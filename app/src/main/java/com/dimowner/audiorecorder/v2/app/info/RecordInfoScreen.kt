@@ -62,6 +62,7 @@ import com.dimowner.audiorecorder.v2.app.TEST_WAVEFORM_DATA
 import com.dimowner.audiorecorder.v2.app.TitleBar
 import com.dimowner.audiorecorder.v2.app.components.MAX_CONTENT_WIDTH_NARROW
 import com.dimowner.audiorecorder.v2.app.info.widget.WaveformStaticWidget
+import com.dimowner.audiorecorder.v2.data.displayRecordPath
 
 @Composable
 fun RecordInfoScreen(
@@ -69,12 +70,14 @@ fun RecordInfoScreen(
     recordInfo: RecordInfoState?,
     saveDescriptionToFile: Boolean = true,
     onSaveDescription: (description: String, writeToFile: Boolean) -> Unit = { _, _ -> },
+    onOpenLocation: (() -> Unit)? = null,
 ) {
     RecordInfoScreenContent(
         onPopBackStack = onPopBackStack,
         recordInfo = recordInfo,
         saveDescriptionToFile = saveDescriptionToFile,
         onSaveDescription = onSaveDescription,
+        onOpenLocation = onOpenLocation,
     )
 }
 
@@ -84,6 +87,7 @@ internal fun RecordInfoScreenContent(
     recordInfo: RecordInfoState?,
     saveDescriptionToFile: Boolean = true,
     onSaveDescription: (description: String, writeToFile: Boolean) -> Unit = { _, _ -> },
+    onOpenLocation: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -167,7 +171,11 @@ internal fun RecordInfoScreenContent(
                             stringResource(R.string.rec_size),
                             Formatter.formatShortFileSize(context, recordInfo.size)
                         )
-                        InfoItem(stringResource(R.string.rec_location), recordInfo.location)
+                        InfoItem(
+                            stringResource(R.string.rec_location),
+                            displayRecordPath(context, recordInfo.location),
+                            onClick = onOpenLocation,
+                        )
                         InfoItem(
                             stringResource(R.string.rec_created),
                             TimeUtils.formatDateTimeLocale(recordInfo.created)

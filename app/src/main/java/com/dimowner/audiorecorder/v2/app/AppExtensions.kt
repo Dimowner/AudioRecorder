@@ -32,7 +32,6 @@ import com.dimowner.audiorecorder.R
 import com.dimowner.audiorecorder.util.FileUtil
 import com.dimowner.audiorecorder.v2.app.settings.convertToText
 import com.dimowner.audiorecorder.v2.data.PrefsV2
-import com.dimowner.audiorecorder.v2.data.RecordsDataSource
 import com.dimowner.audiorecorder.v2.data.model.BitRate
 import com.dimowner.audiorecorder.v2.data.model.ChannelCount
 import com.dimowner.audiorecorder.v2.data.model.NameFormat
@@ -293,21 +292,6 @@ fun formatDuration(
         formattedParts.add(String.format(Locale.getDefault(),"%02dm:%02ds", minutes, seconds))
     }
     return formattedParts.joinToString(" ")
-}
-
-/**
- * Permanently deletes all records from the recycle bin that have exceeded the
- * maximum retention duration defined by [AppConstants.RECORD_IN_TRASH_MAX_DURATION].
- *
- * @receiver The [RecordsDataSource] instance.
- */
-suspend fun RecordsDataSource.removeOutdatedTrashRecords() {
-    val currentTime = System.currentTimeMillis()
-    this.getMovedToRecycleRecords().forEach { removedRecord ->
-        if (currentTime > removedRecord.removed + AppConstants.RECORD_IN_TRASH_MAX_DURATION) {
-            this.deleteRecordAndFileForever(removedRecord.id)
-        }
-    }
 }
 
 /**

@@ -59,16 +59,120 @@ internal object AacFrameIndex {
     /** Suffix appended to the recording's own file name, prefixed with a dot to stay hidden. */
     private const val SIDECAR_SUFFIX = ".aacidx"
 
+    /** Name prefix of a sidecar [claim]ed by a record, see [recordSidecarFile]. */
+    private const val RECORD_SIDECAR_PREFIX = ".record-"
+
+    /** For the record id of the lookups below: no record, so only the file name counts. */
+    const val NO_RECORD = -1L
+
     /** Largest access unit representable by the sidecar's `uint16` frame-size entry. */
     const val MAX_FRAME_SIZE = 0xFFFF
 
-    /** The sidecar that belongs to [mediaFile], e.g. `Record-75.m4a` -> `.Record-75.m4a.aacidx`. */
-    fun sidecarFile(mediaFile: File): File = File(mediaFile.parentFile, ".${mediaFile.name}$SIDECAR_SUFFIX")
+    /**
+     * The sidecar that belongs to [mediaFile], e.g. `Record-75.m4a` -> `.Record-75.m4a.aacidx`.
+     *
+     * [scratchDir] is the app's private scratch directory. The sidecar cannot live next to the
+     * recording once recordings are in shared storage: MediaProvider validates each new file's
+     * extension against the collection it is created in and rejects `.aacidx`. Passing null keeps
+     * the old behaviour of writing alongside the recording, which is only correct for files in
+     * app-private storage.
+     *
+     * Every entry point takes the same directory so that a sidecar written while recording is
+     * still found by the restorer after a force-kill — resolve it once, from
+     * [com.dimowner.audiorecorder.v2.data.extensions.getScratchDir], and pass it everywhere.
+     */
+    fun sidecarFile(mediaFile: File, scratchDir: File?): File =
+        File(scratchDir ?: mediaFile.parentFile, ".${mediaFile.name}$SIDECAR_SUFFIX")
 
-    /** Removes the sidecar of [mediaFile] if one is left over. Never throws. */
-    fun delete(mediaFile: File) {
-        runCatching { sidecarFile(mediaFile).delete() }
-            .onFailure { Timber.w(it, "Failed to delete AAC frame index for ${mediaFile.name}") }
+    /**
+     * The sidecar of the record [recordId] once it has been [claim]ed, e.g. `.record-75.aacidx`.
+     *
+     * The recorder names a sidecar after the file it writes, which is all it knows. That name
+     * stops describing the recording once the file is moved under another one: published into a
+     * picked folder that already holds that name (it gets a `-1` suffix), or moved by the storage
+     * migration. A later recording may then be given the old name and overwrite the sidecar, or
+     * have its own sidecar read as this one's, which rebuilds this recording from the wrong frame
+     * sizes. Keyed by the record, the sidecar belongs to one recording whatever its file is called.
+     */
+    fun recordSidecarFile(recordId: Long, scratchDir: File): File =
+        File(scratchDir, "$RECORD_SIDECAR_PREFIX$recordId$SIDECAR_SUFFIX")
+
+    /**
+     * Where a sidecar of [mediaFile] may be, in the order to look: the one the record [recordId]
+     * claimed, then [sidecarFile], then next to the recording. Recordings interrupted before
+     * sidecars moved to scratch storage still have theirs beside the media file, and without it
+     * their raw AAC frames cannot be recovered.
+     *
+     * @param matchByName false leaves out the two found by the file name, for a caller that knows
+     *   the name may belong to another recording.
+     */
+    private fun sidecarCandidates(
+        mediaFile: File,
+        scratchDir: File?,
+        recordId: Long = NO_RECORD,
+        matchByName: Boolean = true,
+    ): List<File> = buildList {
+        if (recordId >= 0 && scratchDir != null) add(recordSidecarFile(recordId, scratchDir))
+        if (matchByName) {
+            add(sidecarFile(mediaFile, scratchDir))
+            add(sidecarFile(mediaFile, null))
+        }
+    }.distinct()
+
+    /**
+     * The sidecar of [mediaFile] that exists, if any, in the order of [sidecarCandidates].
+     */
+    fun find(
+        mediaFile: File,
+        scratchDir: File?,
+        recordId: Long = NO_RECORD,
+        matchByName: Boolean = true,
+    ): File? = sidecarCandidates(mediaFile, scratchDir, recordId, matchByName).firstOrNull { it.exists() }
+
+    /**
+     * Removes any sidecar of [mediaFile] left over, wherever it is, including the one the record
+     * [recordId] claimed. Never throws.
+     *
+     * @param matchByName as for [find]: false leaves a sidecar found only by the file name alone.
+     */
+    fun delete(
+        mediaFile: File,
+        scratchDir: File?,
+        recordId: Long = NO_RECORD,
+        matchByName: Boolean = true,
+    ) {
+        for (sidecar in sidecarCandidates(mediaFile, scratchDir, recordId, matchByName)) {
+            runCatching { if (sidecar.exists()) sidecar.delete() }
+                .onFailure { Timber.w(it, "Failed to delete AAC frame index for ${mediaFile.name}") }
+        }
+    }
+
+    /**
+     * Hands the sidecar found by the name of [mediaFile] to the record [recordId], see
+     * [recordSidecarFile]. For a recording that never stopped (it still needs the sidecar), once its
+     * file is no longer called [mediaFile]: call it after moving the file, never while it is being
+     * recorded, since the recorder deletes the sidecar by name when it stops. Does nothing when
+     * there is no such sidecar or no scratch storage, or when the record already has one. Never
+     * throws.
+     */
+    fun claim(mediaFile: File, scratchDir: File?, recordId: Long) {
+        if (scratchDir == null || recordId < 0) return
+        val target = recordSidecarFile(recordId, scratchDir)
+        if (target.exists()) {
+            Timber.w("Record %d already has an AAC frame index, leaving the one of %s", recordId, mediaFile.name)
+            return
+        }
+        val sidecar = sidecarCandidates(mediaFile, scratchDir).firstOrNull { it.exists() } ?: return
+        try {
+            // A sidecar next to the recording can be on another volume, where renameTo fails.
+            if (!sidecar.renameTo(target)) {
+                sidecar.copyTo(target)
+                sidecar.delete()
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Could not hand the AAC frame index of %s to record %d", mediaFile.name, recordId)
+            runCatching { if (sidecar.exists()) target.delete() }
+        }
     }
 
     /**
@@ -78,9 +182,16 @@ internal object AacFrameIndex {
      * @param csd0 the encoder's `csd-0` (AudioSpecificConfig), replayed verbatim into the
      *             rebuilt track so the restored file decodes with the original configuration.
      */
-    fun openWriter(mediaFile: File, sampleRate: Int, channelCount: Int, csd0: ByteArray): Writer? {
+    fun openWriter(
+        mediaFile: File,
+        scratchDir: File?,
+        sampleRate: Int,
+        channelCount: Int,
+        csd0: ByteArray,
+    ): Writer? {
         return try {
-            val out = DataOutputStream(BufferedOutputStream(FileOutputStream(sidecarFile(mediaFile))))
+            val sidecar = sidecarFile(mediaFile, scratchDir)
+            val out = DataOutputStream(BufferedOutputStream(FileOutputStream(sidecar)))
             out.write(MAGIC)
             out.writeByte(VERSION)
             out.writeByte(RESERVED)
@@ -98,11 +209,20 @@ internal object AacFrameIndex {
 
     /**
      * Opens the sidecar of [mediaFile] for reading, or returns null when it is absent, truncated
-     * or written by an incompatible version.
+     * or written by an incompatible version. Looks for the one [recordId] claimed first, then in
+     * [scratchDir], then next to the recording, see [sidecarCandidates].
      */
-    fun openReader(mediaFile: File): Reader? {
-        val sidecar = sidecarFile(mediaFile)
-        if (!sidecar.exists()) return null
+    fun openReader(
+        mediaFile: File,
+        scratchDir: File?,
+        recordId: Long = NO_RECORD,
+        matchByName: Boolean = true,
+    ): Reader? {
+        val sidecar = find(mediaFile, scratchDir, recordId, matchByName) ?: return null
+        return readSidecar(mediaFile, sidecar)
+    }
+
+    private fun readSidecar(mediaFile: File, sidecar: File): Reader? {
         var input: DataInputStream? = null
         return try {
             input = DataInputStream(FileInputStream(sidecar).buffered())

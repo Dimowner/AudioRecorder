@@ -3,4 +3,8 @@
 	<external-path name="external_files" path="."/>
 	<external-files-path name="external_files" path="." />
 	<external-path name="AudioRecorder" path="/" />
+	<!-- Private storage falls back to filesDir/records when getExternalFilesDir() is null, and old
+	     V1 builds left recordings at the root of filesDir. The provider is not exported: other apps
+	     can read only the Uris the app grants them. -->
+	<files-path name="internal_files" path="." />
 </paths>

@@ -16,6 +16,7 @@
 package com.dimowner.audiorecorder.v2.app.settings
 
 import android.content.Context
+import com.dimowner.audiorecorder.v2.data.migration.StorageMoveStatus
 import android.os.Parcelable
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -96,9 +97,11 @@ class SettingsViewModelAdjustFormatTest {
             prefs = prefs,
             recordsDataSource = recordsDataSource,
             fileDataSource = fileDataSource,
+            recordDocuments = mockk(relaxed = true),
             audioPlayer = audioPlayer,
             audioRecorderDelegate = audioRecorderDelegate,
             analyticsTracker = analyticsTracker,
+            storageMoveStatusSource = mockk(relaxed = true) { every { current() } returns StorageMoveStatus.Ok },
             mainDispatcher = Dispatchers.Unconfined,
             ioDispatcher = Dispatchers.Unconfined,
             context = context,

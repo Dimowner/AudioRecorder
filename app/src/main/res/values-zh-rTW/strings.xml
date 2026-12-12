@@ -101,6 +101,7 @@
 	<string name="all_records_deleted">已刪除所有錄音</string>
 	<string name="failed_to_delete_all_records">刪除所有錄音失敗</string>
 	<string name="please_select_record_to_share">請選擇要分享的錄音</string>
+	<string name="msg_cannot_share_record">無法分享此錄音，也無法用其他應用程式開啟。</string>
     <string name="update_record_name">更新名稱</string>
     <string name="update_name_and_description">更新名稱和描述</string>
 	<string name="recording">錄音：%s</string>
@@ -193,6 +194,9 @@
     <string name="rec_size">大小：</string>
 	<string name="rec_created">建立：</string>
 	<string name="rec_location">位置：</string>
+	<string name="rec_location_folder_missing">資料夾已不存在：\n%s</string>
+	<string name="rec_location_not_browsable">沒有檔案管理員可以開啟此資料夾。它位於應用程式專屬的儲存空間，Android 會將其對其他應用程式隱藏。\n%s</string>
+	<string name="rec_location_no_file_manager">此裝置上找不到檔案管理員。</string>
 	<string name="rec_description">描述</string>
 	<string name="rec_description_hint">為此錄音新增描述</string>
 	<string name="edit_description">編輯描述</string>
@@ -477,4 +481,68 @@
     <string name="name_format_preset_date_iso8601">日期 ISO 8601</string>
     <string name="name_format_preset_date_long">日期 (長)</string>
     <string name="name_format_preset_custom">自訂</string>
+    <string name="records_storage_migration_to_shared">正在將錄音移至錄音資料夾</string>
+    <string name="records_storage_migration_to_private">正在將錄音移至應用程式資料夾</string>
+    <string name="storage_location">錄音儲存位置</string>
+    <string name="storage_location_shared">錄音資料夾</string>
+    <string name="storage_location_shared_summary">即使解除安裝應用程式或清除其資料，錄音仍會保留在裝置上。其他應用程式可以看到這些錄音。</string>
+    <string name="storage_location_private">應用程式資料夾</string>
+    <string name="storage_location_private_summary">其他應用程式無法看到，但如果解除安裝應用程式或清除其資料，錄音就會遭到刪除。</string>
+    <string name="storage_location_private_warning">應用程式資料夾中的錄音在解除安裝應用程式或清除其資料後將無法復原。</string>
+    <string name="storage_location_move_notice">已錄製的錄音將移至新位置。</string>
+    <string name="storage_location_current">目前</string>
+    <string name="storage_location_update_explanation">請選擇錄音的儲存位置。錄音目前位於應用程式資料夾中，如果解除安裝應用程式或清除其資料，錄音就會遭到刪除。將錄音移至錄音資料夾，即可保留在裝置上。</string>
+    <string name="records_storage_migration_to_custom_folder">正在將錄音移至 %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">正在將錄音移至所選資料夾</string>
+    <string name="storage_location_custom">自選資料夾</string>
+    <string name="storage_location_custom_summary">您在此裝置上選擇的任何資料夾，包括 SD 卡上的資料夾。即使解除安裝應用程式，錄音仍會保留。</string>
+    <string name="storage_location_custom_folder_name">資料夾：%1$s</string>
+    <string name="storage_location_custom_unreachable">應用程式已無法存取此資料夾。在您重新選擇之前，新的錄音會保留在應用程式資料夾中。</string>
+    <string name="storage_location_shared_permission_needed">應用程式沒有儲存到此資料夾的權限。在您允許存取之前，錄音會保留在應用程式資料夾中，之後再移到這裡。</string>
+    <string name="storage_location_shared_allow_access">允許存取</string>
+    <string name="storage_location_shared_unavailable">應用程式目前無法儲存到此資料夾。在資料夾恢復正常之前，錄音會保留在應用程式資料夾中，之後再移到這裡。</string>
+    <string name="storage_location_custom_pick_notice">接下來請選擇資料夾。現有的錄音將移至該資料夾。</string>
+    <string name="storage_location_custom_choose">選擇資料夾</string>
+    <string name="storage_location_custom_pick_failed">無法將錄音儲存到此資料夾。請選擇其他資料夾。</string>
+    <string name="storage_location_custom_pick_cloud">不支援 Google 雲端硬碟等雲端資料夾。請選擇此裝置上的資料夾或 SD 卡。</string>
+    <string name="storage_migration_incomplete">部分錄音無法移動。它們仍安全地保存在目前的資料夾中，系統會再次嘗試移動。</string>
+    <string name="storage_migration_no_space">可用空間不足，無法移動所有錄音。請釋放一些空間後再試一次。</string>
+    <string name="storage_migration_left_behind">部分錄音無法移動，會留在原處。您可以在「設定」中再試一次。</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="other">有 %d 個錄音無法移到這裡。它們會留在原處，仍可播放。</item>
+    </plurals>
+    <string name="storage_move_try_again">再試一次</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">找不到錄音</string>
+	<string name="lost_records_dialog_title_many">找不到錄音</string>
+	<string name="lost_records_dialog_message_one">「%s」的音訊檔案已不在儲存時的位置。</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">應用程式中有 %d 個錄音的音訊檔案已不在儲存時的位置。</item>
+		<item quantity="other">應用程式中有 %d 個錄音的音訊檔案已不在儲存時的位置。</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">這通常是因為檔案在應用程式外被刪除、移動或重新命名，例如在檔案管理員中或被清理應用程式處理。</string>
+	<string name="error_record_folder_unreachable">目前無法存取儲存此錄音的資料夾。如果它位於 SD 卡上，請檢查 SD 卡是否已插入。</string>
+	<string name="record_read_access_title">允許存取以播放此錄音</string>
+	<string name="record_read_access_message">此錄音已在 Audio Recorder 之外遭到變更，例如在檔案管理員中重新命名。現在 Android 只允許應用程式在取得此裝置上音訊檔案的存取權後開啟它。</string>
+	<string name="error_record_read_denied">Android 不允許 Audio Recorder 開啟此錄音。它已在應用程式之外遭到變更，例如在檔案管理員中重新命名。</string>
+	<string name="msg_record_read_permission_refused">在應用程式之外變更的錄音只有在取得音訊檔案存取權後才能播放。你可以在設定中允許。</string>
+	<string name="btn_review">查看</string>
+	<string name="btn_not_now">稍後再說</string>
+	<string name="lost_records_screen_title">遺失的錄音</string>
+	<string name="lost_records_explanation">這些錄音仍在應用程式清單中，但它們的音訊檔案已不在所顯示的位置。</string>
+	<string name="lost_records_causes_title">原因</string>
+	<string name="lost_records_cause_moved">檔案在檔案管理員或其他應用程式中被刪除、移動或重新命名。</string>
+	<string name="lost_records_cause_cleaner">清理或節省空間的應用程式刪除了它。</string>
+	<string name="lost_records_cause_storage">存放它的 SD 卡或儲存裝置已被移除。</string>
+	<string name="lost_records_actions_title">解決方法</string>
+	<string name="lost_records_action_restore">如果你還有這個檔案，請以相同名稱將它放回所顯示的位置，錄音即可再次播放。</string>
+	<string name="lost_records_action_remove">如果檔案已不存在，請將錄音從清單中移除。</string>
+	<string name="lost_records_last_location">最後位置：%s</string>
+	<string name="btn_remove">移除</string>
+	<string name="btn_remove_all">全部移除</string>
+	<string name="lost_records_remove_title">從清單中移除</string>
+	<string name="lost_records_remove_one">要將「%s」從錄音清單中移除嗎？</string>
+	<string name="lost_records_remove_all">要將所有遺失的錄音從錄音清單中移除嗎？</string>
+	<string name="lost_records_empty">沒有遺失的錄音</string>
 </resources>

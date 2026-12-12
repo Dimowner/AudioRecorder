@@ -71,6 +71,16 @@ public class AppRecorderImpl implements AppRecorder {
 		return instance;
 	}
 
+	/**
+	 * Whether a legacy recording is running or paused, without creating the recorder when V1
+	 * never started one. V2's records storage migration asks this so it never moves a file V1
+	 * is still writing.
+	 */
+	public static boolean isRecordingInProgress() {
+		AppRecorderImpl recorder = instance;
+		return recorder != null && recorder.isRecording();
+	}
+
 	private AppRecorderImpl(
 			RecorderContract.Recorder recorder,
 			LocalRepository localRep,

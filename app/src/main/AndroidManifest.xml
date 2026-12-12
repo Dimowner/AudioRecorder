@@ -2,8 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- Recordings are written into shared storage (Recordings/ on API 31+, Music/ below) so they
+         survive an uninstall or a "Clear data". Writing there needs a permission only up to API 29;
+         from API 30 MediaProvider grants an app write access to the files it creates itself. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- Read access is what lets the app find its own recordings again after a reinstall, when it
+         no longer owns them. READ_EXTERNAL_STORAGE is no longer granted from API 33, where the
+         per-type READ_MEDIA_AUDIO replaces it. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -30,9 +37,14 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
+    <!-- requestLegacyExternalStorage is honoured only on Android 10 devices, and is ignored
+         everywhere from Android 11 on. It is what lets the File API reach the shared Recordings
+         folder on API 29, which is the one release without MediaProvider's FUSE path redirection.
+         Removing it would strand Android 10 users back in app-private storage. -->
     <application
         android:name=".ARApplication"
         android:hardwareAccelerated="@bool/useHardwareAcceleration"
+        android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/audio_recorder_logo"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
@@ -142,6 +154,11 @@
             android:foregroundServiceType="dataSync" />
         <service
             android:name=".app.migration.DatabaseMigrationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".v2.data.migration.RecordsStorageMigrationService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

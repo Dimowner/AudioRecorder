@@ -29,6 +29,7 @@ import com.dimowner.audiorecorder.ColorMap;
 import com.dimowner.audiorecorder.R;
 import com.dimowner.audiorecorder.util.AndroidUtils;
 import com.dimowner.audiorecorder.util.TimeUtils;
+import com.dimowner.audiorecorder.v2.data.RecordDocumentsKt;
 
 public class ActivityInformation extends Activity {
 
@@ -69,7 +70,7 @@ public class ActivityInformation extends Activity {
 					txtFormat.setText(info.getFormat());
 					txtDuration.setText(TimeUtils.formatTimeIntervalHourMinSec2(info.getDuration()/1000));
 					txtSize.setText(ARApplication.getInjector().provideSettingsMapper(getApplicationContext()).formatSize(info.getSize()));
-					txtLocation.setText(info.getLocation());
+					txtLocation.setText(RecordDocumentsKt.displayRecordPath(this, info.getLocation()));
 					txtCreated.setText(TimeUtils.formatDateTimeLocale(info.getCreated()));
 					txtSampleRate.setText(getString(R.string.value_hz, info.getSampleRate()));
 					switch (info.getChannelCount()) {

@@ -98,6 +98,7 @@
 	<string name="all_records_deleted">S\'han esborrat totes les gravacions correctament</string>
 	<string name="failed_to_delete_all_records">No s\'han pogut esborrar totes les gravacions</string>
 	<string name="please_select_record_to_share">Seleccioneu una gravació per compartir</string>
+	<string name="msg_cannot_share_record">Aquest enregistrament no es pot compartir ni obrir amb una altra aplicació.</string>
     <string name="update_record_name">Actualitza el nom</string>
     <string name="update_name_and_description">Actualitza el nom i la descripció</string>
     <string name="recording">Gravant: %s</string>
@@ -189,6 +190,9 @@
     <string name="rec_size">Mida:</string>
 	<string name="rec_created">Creat:</string>
 	<string name="rec_location">Ubicació del fitxer:</string>
+	<string name="rec_location_folder_missing">La carpeta ja no existeix:\n%s</string>
+	<string name="rec_location_not_browsable">Cap gestor de fitxers pot obrir aquesta carpeta. És a l\'emmagatzematge propi de l\'aplicació, que Android amaga a les altres aplicacions.\n%s</string>
+	<string name="rec_location_no_file_manager">No s\'ha trobat cap gestor de fitxers en aquest dispositiu.</string>
 	<string name="rec_description">Descripció</string>
 	<string name="rec_description_hint">Afegiu una descripció per a aquesta gravació</string>
 	<string name="edit_description">Editar descripció</string>
@@ -485,4 +489,69 @@
     <string name="name_format_preset_date_iso8601">Data ISO 8601</string>
     <string name="name_format_preset_date_long">Data llarga</string>
     <string name="name_format_preset_custom">Personalitzat</string>
+    <string name="records_storage_migration_to_shared">S\'estan movent les gravacions a la carpeta de gravacions</string>
+    <string name="records_storage_migration_to_private">S\'estan movent les gravacions a la carpeta de l\'aplicació</string>
+    <string name="storage_location">Ubicació d\'emmagatzematge de les gravacions</string>
+    <string name="storage_location_shared">Carpeta de gravacions</string>
+    <string name="storage_location_shared_summary">Les gravacions es conserven al dispositiu si desinstal·leu l\'aplicació o n\'esborreu les dades. Altres aplicacions les poden veure.</string>
+    <string name="storage_location_private">Carpeta de l\'aplicació</string>
+    <string name="storage_location_private_summary">Ocultes per a altres aplicacions, però les gravacions s\'eliminen si desinstal·leu l\'aplicació o n\'esborreu les dades.</string>
+    <string name="storage_location_private_warning">Les gravacions desades a la carpeta de l\'aplicació no es poden recuperar després de desinstal·lar l\'aplicació o esborrar-ne les dades.</string>
+    <string name="storage_location_move_notice">Les gravacions que ja heu fet es mouran a la nova ubicació.</string>
+    <string name="storage_location_current">Actual</string>
+    <string name="storage_location_update_explanation">Trieu on voleu desar les gravacions. Ara són a la carpeta de l\'aplicació, de manera que s\'eliminaran si desinstal·leu l\'aplicació o n\'esborreu les dades. Moveu-les a la carpeta de gravacions per conservar-les al dispositiu.</string>
+    <string name="records_storage_migration_to_custom_folder">S\'estan movent els enregistraments a %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">S\'estan movent els enregistraments a la carpeta triada</string>
+    <string name="storage_location_custom">Carpeta que triïs</string>
+    <string name="storage_location_custom_summary">Qualsevol carpeta que triïs en aquest dispositiu, fins i tot en una targeta SD. Els enregistraments s\'hi queden si desinstal·les l\'aplicació.</string>
+    <string name="storage_location_custom_folder_name">Carpeta: %1$s</string>
+    <string name="storage_location_custom_unreachable">L\'aplicació ja no pot accedir a aquesta carpeta. Els enregistraments nous es queden a la carpeta de l\'aplicació fins que la tornis a triar.</string>
+    <string name="storage_location_shared_permission_needed">L\'aplicació no té permís per desar en aquesta carpeta. Els enregistraments es queden a la carpeta de l\'aplicació i s\'hi mouran quan permetis l\'accés.</string>
+    <string name="storage_location_shared_allow_access">Permet l\'accés</string>
+    <string name="storage_location_shared_unavailable">Ara mateix l\'aplicació no pot desar en aquesta carpeta. Els enregistraments es queden a la carpeta de l\'aplicació i s\'hi mouran quan torni a funcionar.</string>
+    <string name="storage_location_custom_pick_notice">A continuació, tria la carpeta. Els enregistraments que ja has fet s\'hi mouran.</string>
+    <string name="storage_location_custom_choose">Tria una carpeta</string>
+    <string name="storage_location_custom_pick_failed">No es poden desar enregistraments en aquesta carpeta. Tria\'n una altra.</string>
+    <string name="storage_location_custom_pick_cloud">No s\'admeten les carpetes al núvol, com ara Google Drive. Tria una carpeta d\'aquest dispositiu o una targeta SD.</string>
+    <string name="storage_migration_incomplete">Algunes gravacions no s\'han pogut moure. Continuen segures a la carpeta actual; es tornarà a intentar el trasllat.</string>
+    <string name="storage_migration_no_space">No hi ha prou espai lliure per moure totes les gravacions. Allibera espai i torna-ho a provar.</string>
+    <string name="storage_migration_left_behind">Alguns enregistraments no s\'han pogut moure i es queden on eren. Pots tornar-ho a provar a Configuració.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">No s\'ha pogut moure %d enregistrament aquí. Es queda on era i es pot continuar reproduint.</item>
+        <item quantity="other">No s\'han pogut moure %d enregistraments aquí. Es queden on eren i es poden continuar reproduint.</item>
+    </plurals>
+    <string name="storage_move_try_again">Torna-ho a provar</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">No s\'ha trobat la gravació</string>
+	<string name="lost_records_dialog_title_many">No s\'han trobat les gravacions</string>
+	<string name="lost_records_dialog_message_one">El fitxer d\'àudio de «%s» ja no és on es va desar.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d gravació de l\'app ja no té el fitxer d\'àudio on es va desar.</item>
+		<item quantity="other">%d gravacions de l\'app ja no tenen els fitxers d\'àudio on es van desar.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Això sol passar quan un fitxer s\'elimina, es mou o es canvia de nom fora de l\'app, per exemple en un gestor de fitxers o amb una app de neteja.</string>
+	<string name="error_record_folder_unreachable">Ara mateix no es pot accedir a la carpeta on es desa aquesta gravació. Si és en una targeta SD, comprova que la targeta estigui inserida.</string>
+	<string name="record_read_access_title">Permet l\'accés per reproduir aquesta gravació</string>
+	<string name="record_read_access_message">Aquesta gravació s\'ha canviat fora d\'Audio Recorder, per exemple, se li ha canviat el nom en un gestor de fitxers. Ara Android només deixa que l\'aplicació l\'obri amb accés als fitxers d\'àudio del dispositiu.</string>
+	<string name="error_record_read_denied">Android no deixa que Audio Recorder obri aquesta gravació. S\'ha canviat fora de l\'aplicació, per exemple, se li ha canviat el nom en un gestor de fitxers.</string>
+	<string name="msg_record_read_permission_refused">Les gravacions canviades fora de l\'aplicació només es poden reproduir amb accés als fitxers d\'àudio. Ho pots permetre a Configuració.</string>
+	<string name="btn_review">Revisa</string>
+	<string name="btn_not_now">Ara no</string>
+	<string name="lost_records_screen_title">Gravacions que falten</string>
+	<string name="lost_records_explanation">Aquestes gravacions encara són a la llista de l\'app, però els seus fitxers d\'àudio ja no són a la ubicació indicada.</string>
+	<string name="lost_records_causes_title">Per què passa</string>
+	<string name="lost_records_cause_moved">El fitxer s\'ha eliminat, mogut o canviat de nom en un gestor de fitxers o en una altra app.</string>
+	<string name="lost_records_cause_cleaner">Una app de neteja o d\'estalvi d\'espai l\'ha eliminat.</string>
+	<string name="lost_records_cause_storage">S\'ha tret la targeta SD o l\'emmagatzematge on era.</string>
+	<string name="lost_records_actions_title">Què pots fer</string>
+	<string name="lost_records_action_restore">Si encara tens el fitxer, torna\'l a posar a la ubicació indicada amb el mateix nom. La gravació es podrà tornar a reproduir.</string>
+	<string name="lost_records_action_remove">Si el fitxer ja no hi és, treu la gravació de la llista.</string>
+	<string name="lost_records_last_location">Última ubicació: %s</string>
+	<string name="btn_remove">Treu</string>
+	<string name="btn_remove_all">Treu-les totes</string>
+	<string name="lost_records_remove_title">Treu de la llista</string>
+	<string name="lost_records_remove_one">Vols treure «%s» de la llista de gravacions?</string>
+	<string name="lost_records_remove_all">Vols treure totes les gravacions que falten de la llista de gravacions?</string>
+	<string name="lost_records_empty">No falta cap gravació</string>
 </resources>

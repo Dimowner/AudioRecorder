@@ -58,6 +58,14 @@ interface RecordsDataSource {
 
     suspend fun updateRecords(records: List<Record>): Int
 
+    /**
+     * Renames [record] to [newName]: the row gets the name as typed, the file
+     * [com.dimowner.audiorecorder.v2.data.extensions.recordFileBaseName] with its extension kept,
+     * which shared storage takes. When that is the file's name already, only the row changes.
+     *
+     * @return false when the file could not be renamed or the row not updated; nothing has
+     * changed then.
+     */
     suspend fun renameRecord(record: Record, newName: String): Boolean
 
     /**
@@ -94,15 +102,39 @@ interface RecordsDataSource {
     suspend fun deleteLostRecord(id: Long): Boolean
 
     /**
+     * Ids of the records, in the whole library and not just the ones a screen has loaded, whose
+     * file is gone. The trash is left out.
+     *
+     * Walks every record's path, a page at a time through [FileDataSource.findMissingRecordFiles],
+     * so it can take a while on a big library: call it off the main thread, and not on a path the
+     * user is waiting at. Cancelling it stops the walk between pages and suspects.
+     *
+     * Not for every visit to a screen. It is [LostRecordsCheck]'s weekly look at app start; the
+     * Records screen checks the records it has loaded.
+     *
+     * A folder the app can no longer reach does not make its records lost, see
+     * [FileDataSource.isRecordFileExists].
+     *
+     * Returns only after a complete walk. A failure on the way is thrown, not swallowed, so a
+     * caller never mistakes a partial result for the whole library.
+     */
+    suspend fun getLostRecordIds(): List<Long>
+
+    /**
      * Returns records that appear to be broken due to an interrupted recording.
      * A broken record has duration=0 and size=0 in the database,
-     * but its file exists on disk with non-zero size.
+     * but its file exists on disk with non-zero size. That holds for a recording in a picked
+     * folder too, whose path is a document Uri; one in a folder out of reach is left out until
+     * the folder is back, since it could not be restored meanwhile.
      */
     suspend fun getBrokenRecords(): List<Record>
 
     /**
      * Attempts to restore a broken record by fixing its audio file container
-     * and updating the database with the recovered metadata.
+     * and updating the database with the recovered metadata. The file is also given the title and
+     * author tags a recording gets when it stops normally; failing to write them does not fail the
+     * restore. A recording in a picked folder is restored on a private copy that is then written
+     * back over the document; nothing is written back when the restore fails.
      *
      * @return true if restoration was successful
      */

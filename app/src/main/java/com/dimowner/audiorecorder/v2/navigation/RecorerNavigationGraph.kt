@@ -16,6 +16,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -28,6 +29,8 @@ import com.dimowner.audiorecorder.v2.app.home.HomeScreen
 import com.dimowner.audiorecorder.v2.app.home.HomeViewModel
 import com.dimowner.audiorecorder.v2.app.isDescriptionFileWriteSupported
 import com.dimowner.audiorecorder.v2.app.info.AssetParamType
+import com.dimowner.audiorecorder.v2.app.info.OpenFolderResult
+import com.dimowner.audiorecorder.v2.app.info.openRecordFolder
 import com.dimowner.audiorecorder.v2.app.info.RecordInfoState
 import com.dimowner.audiorecorder.v2.app.info.RecordInfoScreen
 import com.dimowner.audiorecorder.v2.app.info.RecordInfoViewModel
@@ -43,6 +46,7 @@ import com.dimowner.audiorecorder.v2.app.settings.SettingsScreenAction
 import com.dimowner.audiorecorder.v2.app.settings.SettingsViewModel
 import com.dimowner.audiorecorder.v2.app.settings.WelcomeSetupSettingsScreen
 import com.dimowner.audiorecorder.v2.app.welcome.WelcomeScreen
+import com.dimowner.audiorecorder.v2.data.displayRecordPath
 import com.dimowner.audiorecorder.R
 import kotlinx.coroutines.CoroutineScope
 
@@ -78,8 +82,11 @@ fun RecorderNavigationGraph(
     isFirstRun: Boolean,
     onSwitchToLegacyApp: () -> Unit,
     onCheckNotificationPermission: () -> Unit = {},
+    onRequestStoragePermission: () -> Unit = {},
+    // Hoisted so that UI shown over the graph, such as HomeActivity's storage location prompt,
+    // can navigate too.
+    navController: NavHostController = rememberNavController(),
 ) {
-    val navController = rememberNavController()
     NavHost(
         navController = navController,
         startDestination = if (isFirstRun) Routes.WELCOME_SCREEN else Routes.HOME_SCREEN,
@@ -98,9 +105,8 @@ fun RecorderNavigationGraph(
                 showRecordInfoScreen = { json ->
                     navController.navigateFrom(entry, Routes.RECORD_INFO_SCREEN + "/${json}")
                 },
-                showLostRecordsScreen = { lostRecord ->
-                    val idsString = lostRecord.id.toString()
-                    navController.navigateFrom(entry, "${Routes.LOST_RECORDS_SCREEN}/$idsString")
+                showLostRecordsScreen = {
+                    navController.navigateFrom(entry, Routes.LOST_RECORDS_SCREEN)
                 },
                 uiState = homeViewModel.state.value,
                 event = homeViewModel.event,
@@ -117,9 +123,8 @@ fun RecorderNavigationGraph(
                     navController.navigateFrom(entry, Routes.RECORD_INFO_SCREEN + "/${json}")
                 }, showDeletedRecordsScreen = {
                     navController.navigateFrom(entry, Routes.DELETED_RECORDS_SCREEN)
-                }, showLostRecordsScreen = { lostRecords ->
-                    val idsString = lostRecords.joinToString(",") { it.id.toString() }
-                    navController.navigateFrom(entry, "${Routes.LOST_RECORDS_SCREEN}/$idsString")
+                }, showLostRecordsScreen = {
+                    navController.navigateFrom(entry, Routes.LOST_RECORDS_SCREEN)
                 }, uiState = recordsViewModel.state.value,
                 event = recordsViewModel.event.collectAsState(null).value,
                 onAction = {
@@ -141,17 +146,9 @@ fun RecorderNavigationGraph(
                 onAction = { deletedViewModel.onAction(it) }
             )
         }
-        composable(
-            "${Routes.LOST_RECORDS_SCREEN}/{${Routes.LOST_RECORD_IDS}}",
-            arguments = listOf(
-                navArgument(Routes.LOST_RECORD_IDS) {
-                    type = NavType.StringType
-                }
-            )
-        ) { backStackEntry ->
+        composable(Routes.LOST_RECORDS_SCREEN) { backStackEntry ->
+            // Loads what to show itself, see LostRecordsViewModel.
             val lostRecordsViewModel: LostRecordsViewModel = hiltViewModel()
-            val idsString = backStackEntry.arguments?.getString(Routes.LOST_RECORD_IDS) ?: ""
-            lostRecordsViewModel.loadRecordsByIds(idsString)
             LostRecordsScreen(
                 onPopBackStack = {
                     navController.popBackStackFrom(backStackEntry)
@@ -178,7 +175,8 @@ fun RecorderNavigationGraph(
                     if (it is SettingsScreenAction.SetAppV2) {
                         onSwitchToLegacyApp()
                     }
-                }
+                },
+                requestStoragePermission = onRequestStoragePermission,
             )
         }
         composable(Routes.NAME_FORMAT_CONSTRUCTOR_SCREEN) { entry ->
@@ -268,6 +266,21 @@ fun RecorderNavigationGraph(
                                 }
                             }
                         )
+                    }
+                },
+                onOpenLocation = recordInfo?.let { info ->
+                    {
+                        val folder = displayRecordPath(context, info.location).substringBeforeLast('/', "")
+                        val message = when (openRecordFolder(context, info.location)) {
+                            OpenFolderResult.OPENED -> null
+                            OpenFolderResult.FOLDER_MISSING ->
+                                context.getString(R.string.rec_location_folder_missing, folder)
+                            OpenFolderResult.NOT_BROWSABLE ->
+                                context.getString(R.string.rec_location_not_browsable, folder)
+                            OpenFolderResult.NO_FILE_MANAGER ->
+                                context.getString(R.string.rec_location_no_file_manager)
+                        }
+                        if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 },
             )

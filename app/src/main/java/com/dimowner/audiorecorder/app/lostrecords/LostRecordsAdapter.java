@@ -26,6 +26,7 @@ import android.widget.TextView;
 
 import com.dimowner.audiorecorder.R;
 import com.dimowner.audiorecorder.util.TimeUtils;
+import com.dimowner.audiorecorder.v2.data.RecordDocumentsKt;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,7 +90,7 @@ public class LostRecordsAdapter extends RecyclerView.Adapter<LostRecordsAdapter.
 		final int pos = holder.getAdapterPosition();
 		if (pos != RecyclerView.NO_POSITION) {
 			holder.name.setText(data.get(pos).getName());
-			holder.location.setText(data.get(pos).getPath());
+			holder.location.setText(RecordDocumentsKt.displayRecordPath(holder.itemView.getContext(), data.get(pos).getPath()));
 			holder.duration.setText(TimeUtils.formatTimeIntervalHourMinSec2(data.get(pos).getDuration()/1000));
 			holder.view.setOnClickListener(v -> {
 				if (onItemClickListener != null) {

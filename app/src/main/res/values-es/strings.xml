@@ -100,6 +100,7 @@
 	<string name="all_records_deleted">Todas las grabaciones han sido exitosamente eliminadas</string>
 	<string name="failed_to_delete_all_records">Error al intentar eliminar todas las grabaciones</string>
 	<string name="please_select_record_to_share">Por favor seleccione una grabación para compartir</string>
+	<string name="msg_cannot_share_record">Esta grabación no se puede compartir ni abrir con otra aplicación.</string>
     <string name="update_record_name">Actualizar nombre</string>
     <string name="update_name_and_description">Actualizar nombre y descripción</string>
 	<string name="recording">Grabando: %s</string>
@@ -191,6 +192,9 @@
     <string name="rec_size">Tamaño:</string>
 	<string name="rec_created">Creado:</string>
 	<string name="rec_location">Ubicación de archivo:</string>
+	<string name="rec_location_folder_missing">La carpeta ya no existe:\n%s</string>
+	<string name="rec_location_not_browsable">Ningún administrador de archivos puede abrir esta carpeta. Está en el almacenamiento propio de la aplicación, que Android oculta a otras aplicaciones.\n%s</string>
+	<string name="rec_location_no_file_manager">No se encontró ningún administrador de archivos en este dispositivo.</string>
 	<string name="rec_description">Descripción</string>
 	<string name="rec_description_hint">Añadir una descripción para esta grabación</string>
 	<string name="edit_description">Editar descripción</string>
@@ -487,4 +491,69 @@
     <string name="name_format_preset_date_iso8601">Fecha ISO 8601</string>
     <string name="name_format_preset_date_long">Fecha larga</string>
     <string name="name_format_preset_custom">Personalizado</string>
+    <string name="records_storage_migration_to_shared">Moviendo las grabaciones a la carpeta de grabaciones</string>
+    <string name="records_storage_migration_to_private">Moviendo las grabaciones a la carpeta de la aplicación</string>
+    <string name="storage_location">Ubicación de almacenamiento de las grabaciones</string>
+    <string name="storage_location_shared">Carpeta de grabaciones</string>
+    <string name="storage_location_shared_summary">Las grabaciones permanecen en su dispositivo si desinstala la aplicación o borra sus datos. Otras aplicaciones pueden verlas.</string>
+    <string name="storage_location_private">Carpeta de la aplicación</string>
+    <string name="storage_location_private_summary">Ocultas para otras aplicaciones, pero las grabaciones se eliminan si desinstala la aplicación o borra sus datos.</string>
+    <string name="storage_location_private_warning">Las grabaciones guardadas en la carpeta de la aplicación no se pueden recuperar después de desinstalar la aplicación o borrar sus datos.</string>
+    <string name="storage_location_move_notice">Las grabaciones que ya ha realizado se moverán a la nueva ubicación.</string>
+    <string name="storage_location_current">Actual</string>
+    <string name="storage_location_update_explanation">Elija dónde guardar sus grabaciones. Actualmente están en la carpeta de la aplicación, por lo que se eliminarán si desinstala la aplicación o borra sus datos. Muévalas a la carpeta de grabaciones para conservarlas en su dispositivo.</string>
+    <string name="records_storage_migration_to_custom_folder">Moviendo las grabaciones a %1$s</string>
+    <string name="records_storage_migration_to_custom_folder_unnamed">Moviendo las grabaciones a la carpeta elegida</string>
+    <string name="storage_location_custom">Carpeta que elijas</string>
+    <string name="storage_location_custom_summary">Cualquier carpeta que elijas en este dispositivo, incluso en una tarjeta SD. Las grabaciones se quedan ahí si desinstalas la aplicación.</string>
+    <string name="storage_location_custom_folder_name">Carpeta: %1$s</string>
+    <string name="storage_location_custom_unreachable">La aplicación ya no puede acceder a esta carpeta. Las nuevas grabaciones se quedan en la carpeta de la aplicación hasta que vuelvas a elegirla.</string>
+    <string name="storage_location_shared_permission_needed">La aplicación no tiene permiso para guardar en esta carpeta. Las grabaciones se quedan en la carpeta de la aplicación y se moverán aquí cuando permitas el acceso.</string>
+    <string name="storage_location_shared_allow_access">Permitir acceso</string>
+    <string name="storage_location_shared_unavailable">La aplicación no puede guardar en esta carpeta en este momento. Las grabaciones se quedan en la carpeta de la aplicación y se moverán aquí cuando vuelva a funcionar.</string>
+    <string name="storage_location_custom_pick_notice">A continuación, elige la carpeta. Las grabaciones que ya hiciste se moverán allí.</string>
+    <string name="storage_location_custom_choose">Elegir carpeta</string>
+    <string name="storage_location_custom_pick_failed">No se pueden guardar grabaciones en esta carpeta. Elige otra.</string>
+    <string name="storage_location_custom_pick_cloud">No se admiten carpetas en la nube como Google Drive. Elige una carpeta de este dispositivo o una tarjeta SD.</string>
+    <string name="storage_migration_incomplete">No se pudieron mover algunas grabaciones. Siguen a salvo en su carpeta actual; se volverá a intentar el traslado.</string>
+    <string name="storage_migration_no_space">No hay suficiente espacio libre para mover todas las grabaciones. Libera espacio e inténtalo de nuevo.</string>
+    <string name="storage_migration_left_behind">Algunas grabaciones no se pudieron mover y se quedan donde estaban. Puedes volver a intentarlo en Ajustes.</string>
+    <plurals name="storage_move_records_left_behind">
+        <item quantity="one">No se pudo mover %d grabación aquí. Se queda donde estaba y se puede seguir reproduciendo.</item>
+        <item quantity="other">No se pudieron mover %d grabaciones aquí. Se quedan donde estaban y se pueden seguir reproduciendo.</item>
+    </plurals>
+    <string name="storage_move_try_again">Reintentar</string>
+
+	<!-- Lost records (v2) -->
+	<string name="lost_records_dialog_title_one">Grabación no encontrada</string>
+	<string name="lost_records_dialog_title_many">Grabaciones no encontradas</string>
+	<string name="lost_records_dialog_message_one">El archivo de audio de «%s» ya no está donde se guardó.</string>
+	<plurals name="lost_records_dialog_message_many">
+		<item quantity="one">%d grabación de la app ya no tiene su archivo de audio donde se guardó.</item>
+		<item quantity="other">%d grabaciones de la app ya no tienen sus archivos de audio donde se guardaron.</item>
+	</plurals>
+	<string name="lost_records_dialog_cause">Esto suele pasar cuando un archivo se elimina, se mueve o se renombra fuera de la app, por ejemplo, en un gestor de archivos o con una app de limpieza.</string>
+	<string name="error_record_folder_unreachable">Ahora no se puede acceder a la carpeta donde está guardada esta grabación. Si está en una tarjeta SD, comprueba que la tarjeta esté insertada.</string>
+	<string name="record_read_access_title">Permitir el acceso para reproducir esta grabación</string>
+	<string name="record_read_access_message">Esta grabación se cambió fuera de Audio Recorder, por ejemplo, se le cambió el nombre en un gestor de archivos. Ahora Android solo deja que la aplicación la abra con acceso a los archivos de audio del dispositivo.</string>
+	<string name="error_record_read_denied">Android no deja que Audio Recorder abra esta grabación. Se cambió fuera de la aplicación, por ejemplo, se le cambió el nombre en un gestor de archivos.</string>
+	<string name="msg_record_read_permission_refused">Las grabaciones cambiadas fuera de la aplicación solo se pueden reproducir con acceso a los archivos de audio. Puedes permitirlo en Ajustes.</string>
+	<string name="btn_review">Revisar</string>
+	<string name="btn_not_now">Ahora no</string>
+	<string name="lost_records_screen_title">Grabaciones que faltan</string>
+	<string name="lost_records_explanation">Estas grabaciones siguen en la lista de la app, pero sus archivos de audio ya no están en la ubicación indicada.</string>
+	<string name="lost_records_causes_title">Por qué ocurre</string>
+	<string name="lost_records_cause_moved">El archivo se eliminó, se movió o se renombró en un gestor de archivos u otra app.</string>
+	<string name="lost_records_cause_cleaner">Una app de limpieza o de ahorro de espacio lo eliminó.</string>
+	<string name="lost_records_cause_storage">Se quitó la tarjeta SD o el almacenamiento donde estaba.</string>
+	<string name="lost_records_actions_title">Qué puedes hacer</string>
+	<string name="lost_records_action_restore">Si aún tienes el archivo, vuelve a ponerlo en la ubicación indicada con el mismo nombre. La grabación se podrá reproducir de nuevo.</string>
+	<string name="lost_records_action_remove">Si el archivo ya no existe, quita la grabación de la lista.</string>
+	<string name="lost_records_last_location">Última ubicación: %s</string>
+	<string name="btn_remove">Quitar</string>
+	<string name="btn_remove_all">Quitar todas</string>
+	<string name="lost_records_remove_title">Quitar de la lista</string>
+	<string name="lost_records_remove_one">¿Quitar «%s» de la lista de grabaciones?</string>
+	<string name="lost_records_remove_all">¿Quitar todas las grabaciones que faltan de la lista de grabaciones?</string>
+	<string name="lost_records_empty">No faltan grabaciones</string>
 </resources>

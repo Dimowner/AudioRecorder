@@ -18,6 +18,8 @@ package com.dimowner.audiorecorder.data;
 
 import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_ACTIVE_RECORD;
 import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_IS_APP_V2;
+import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_IS_RECORDS_STORAGE_MIGRATED;
+import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_IS_DATABASE_MIGRATED_TO_ROOM;
 import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_IS_FIRST_RUN;
 import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_IS_LEGACY_APP_USER;
 import static com.dimowner.audiorecorder.AppConstants.PREF_KEY_SWITCH_TO_V2_DIALOG_DISMISSED_TIME;
@@ -54,7 +56,6 @@ public class PrefsImpl implements Prefs {
 	private static final String PREF_KEY_NAMING_FORMAT = "pref_naming_format";
 	private static final String PREF_KEY_LAST_PUBLIC_STORAGE_MIGRATION_ASKED = "pref_last_public_storage_migration_asked";
 	private static final String PREF_KEY_IS_PUBLIC_STORAGE_MIGRATED = "pref_is_public_storage_migrated";
-    private static final String PREF_KEY_IS_DATABASE_MIGRATED_TO_ROOM = "pref_key_is_database_migrated_to_room";
     private static final String PREF_KEY_LAST_MIGRATION_TO_ROOM_FAILED_TIME = "pref_key_last_migration_to_room_failed_time";
 
 	//Recording prefs.
@@ -361,6 +362,12 @@ public class PrefsImpl implements Prefs {
 	public void setAppV2(boolean value) {
 		SharedPreferences.Editor editor = sharedPreferences.edit();
 		editor.putBoolean(PREF_KEY_IS_APP_V2, value);
+		if (value) {
+			// V1 always records into app-private storage, which an uninstall wipes. Handing over
+			// to V2 re-runs its storage migration so recordings made here are moved to where V2
+			// keeps them; records already in place are skipped, so a run with nothing new is cheap.
+			editor.putBoolean(PREF_KEY_IS_RECORDS_STORAGE_MIGRATED, false);
+		}
 		editor.apply();
 	}
 

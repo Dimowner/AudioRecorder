@@ -144,5 +144,28 @@ class SharedPrefsConsistencyTest {
             v1Prefs.isLegacyAppUser
         )
     }
-}
 
+    // ── Records storage migration ───────────────────────────────────────────────
+
+    /**
+     * V1 records into private storage, so switching back to V2 must schedule V2's storage
+     * migration again, or those recordings stay where an uninstall destroys them.
+     */
+    @Test
+    fun v1SwitchToV2_clearsRecordsStorageMigratedFlag() {
+        v2Prefs.isRecordsStorageMigrated = true
+
+        v1Prefs.setAppV2(true)
+
+        assertFalse(v2Prefs.isRecordsStorageMigrated)
+    }
+
+    @Test
+    fun v1SwitchAwayFromV2_keepsRecordsStorageMigratedFlag() {
+        v2Prefs.isRecordsStorageMigrated = true
+
+        v1Prefs.setAppV2(false)
+
+        assertTrue(v2Prefs.isRecordsStorageMigrated)
+    }
+}

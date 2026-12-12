@@ -37,6 +37,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.dimowner.audiorecorder.ARApplication
 import com.dimowner.audiorecorder.AppConstants
 import com.dimowner.audiorecorder.AppConstants.DECODE_DURATION
@@ -50,10 +51,15 @@ import com.dimowner.audiorecorder.audio.AudioWaveformVisualization
 import com.dimowner.audiorecorder.data.database.LocalRepository
 import com.dimowner.audiorecorder.data.database.Record
 import com.dimowner.audiorecorder.util.isUsingNightModeResources
+import com.dimowner.audiorecorder.v2.data.FileDataSource
 import com.dimowner.audiorecorder.v2.data.RecordsDataSource
+import com.dimowner.audiorecorder.v2.data.isDocumentPath
+import com.dimowner.audiorecorder.v2.data.migration.RecordsPublisher
+import com.dimowner.audiorecorder.v2.di.RecordsPublisherEntryPoint
 import com.dimowner.audiorecorder.v2.di.qualifiers.IoDispatcher
 import com.dimowner.audiorecorder.v2.di.qualifiers.MainDispatcher
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -61,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -94,8 +101,18 @@ class DecodeService : Service() {
 			intent.putExtra(EXTRAS_KEY_DECODE_INFO, recordId)
 			intent.putExtra(EXTRAS_KEY_DECODE_RECORD_PATH, path)
 			intent.putExtra(EXTRAS_KEY_DECODE_RECORD_DURATION, durationMills)
-			startDecodeService(context, intent)
+			// Held from the request on, not from when the service gets to it: a recording bound for
+			// a user-picked folder must not be published while it waits to be decoded by its path.
+			val publisher = recordsPublisher(context)
+			publisher.hold(recordId)
+			if (!startDecodeService(context, intent)) {
+				publisher.release(recordId)
+			}
 		}
+
+		private fun recordsPublisher(context: Context): RecordsPublisher =
+			EntryPointAccessors.fromApplication(context, RecordsPublisherEntryPoint::class.java)
+				.recordsPublisher()
 
 		/**
 		 * The service promotes itself to foreground in [onStartCommand], so it has to be started
@@ -108,17 +125,25 @@ class DecodeService : Service() {
 		 * Starting from the background is still not always permitted, so a failed start is logged
 		 * and swallowed instead of crashing — records keep the waveform captured while recording.
 		 */
-		private fun startDecodeService(context: Context, intent: Intent) {
-			try {
+		private fun startDecodeService(context: Context, intent: Intent): Boolean {
+			return try {
 				ContextCompat.startForegroundService(context, intent)
+				true
 			} catch (e: Exception) {
 				Timber.e(e, "Failed to start DecodeService as a foreground service")
+				false
 			}
 		}
 	}
 
     @Inject
     lateinit var recordsDataSource: RecordsDataSource
+
+	@Inject
+	lateinit var recordsPublisher: RecordsPublisher
+
+	@Inject
+	lateinit var fileDataSource: FileDataSource
 
     @Inject
     @IoDispatcher
@@ -201,7 +226,7 @@ class DecodeService : Service() {
 			var prevTime: Long = 0
 			val rec = localRepository.getRecord(id.toInt())
 			if (rec != null && rec.duration / 1000 < DECODE_DURATION) {
-				waveformVisualization.decodeRecordWaveform(rec.path, object : AudioDecodingListener {
+				decodeWaveform(rec.path, object : AudioDecodingListener {
 					override fun isCanceled(): Boolean {
 						return isCancel
 					}
@@ -266,10 +291,12 @@ class DecodeService : Service() {
 	private fun startDecodeV2(recordId: Long, path: String, durationMills: Long) {
 		isCancel = false
 		startNotification()
+		// Ends the hold startNotificationV2() placed, once this record's decoding is over either way.
+		val releaseRecord = { recordsPublisher.release(recordId) }
 		processingTasks.postRunnable {
 			var prevTime: Long = 0
 			if (durationMills < DECODE_DURATION) {
-				waveformVisualization.decodeRecordWaveform(path, object : AudioDecodingListener {
+				decodeWaveform(path, object : AudioDecodingListener {
 					override fun isCanceled(): Boolean {
 						return isCancel
 					}
@@ -287,6 +314,7 @@ class DecodeService : Service() {
 					}
 
 					override fun onProcessingCancel() {
+						releaseRecord()
 						Toast.makeText(applicationContext, R.string.processing_canceled, Toast.LENGTH_LONG).show()
 						decodeListener?.onFinishProcessing(recordId, intArrayOf())
 						stopService()
@@ -307,18 +335,43 @@ class DecodeService : Service() {
 								decodeListener?.onFinishProcessing(recordId, data)
 								stopService()
 							}
+						}.invokeOnCompletion {
+							// After the update, which writes the whole row back, path included. On
+							// completion rather than in a finally: a job cancelled before it starts,
+							// when the service is destroyed, never runs its body.
+							releaseRecord()
 						}
 					}
 
 					override fun onError(exception: Exception) {
 						Timber.e(exception)
+						releaseRecord()
 						decodeListener?.onFinishProcessing(recordId, intArrayOf())
 						stopService()
 					}
 				})
 			} else {
+				releaseRecord()
 				stopService()
 			}
+		}
+	}
+
+	/**
+	 * Decodes the waveform of the recording at [path], a file or, in a folder the user picked, a
+	 * document Uri, which has no File: that is read through its provider. Called on a background
+	 * thread, since asking a provider for the document's name can block.
+	 */
+	private fun decodeWaveform(path: String, listener: AudioDecodingListener) {
+		if (isDocumentPath(path)) {
+			val name = fileDataSource.getRecordFileName(path)
+			if (name == null) {
+				listener.onError(IOException("Could not read the name of $path"))
+			} else {
+				waveformVisualization.decodeDocumentWaveform(applicationContext, path.toUri(), name, listener)
+			}
+		} else {
+			waveformVisualization.decodeRecordWaveform(path, listener)
 		}
 	}
 
