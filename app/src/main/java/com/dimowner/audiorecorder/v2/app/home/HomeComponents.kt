@@ -29,6 +29,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -110,27 +111,35 @@ private val STOP_BUTTON_GAP = 4.dp
 // its place.
 private val PLAY_CONTROLS_WIDTH = PLAY_BUTTON_SIZE * 2 + STOP_BUTTON_GAP
 
+// Below this width the bottom bar packs its controls tighter, so that every one of them stays on
+// screen: a narrow window (a foldable's cover display, a small split-screen pane) has no room for
+// the full-size delete / resume / stop triple next to the settings and records buttons.
+private val BOTTOM_BAR_COMPACT_WIDTH = 400.dp
+
 @Composable
 fun TopAppBar(
     onImportClick: () -> Unit,
     onHomeMenuItemClick: (HomeDropDownMenuItemId) -> Unit,
     showImportButton: Boolean = true,
-    showMenuButton: Boolean = true
+    showMenuButton: Boolean = true,
+    compact: Boolean = false,
 ) {
     val expanded = remember { mutableStateOf(false) }
+    val barHeight = if (compact) 52.dp else 60.dp
+    val buttonPadding = if (compact) 4.dp else 8.dp
 
     Box(
         modifier = Modifier
-            .height(60.dp)
+            .height(barHeight)
             .fillMaxWidth()
-            .padding(0.dp, 4.dp, 0.dp, 0.dp)
+            .padding(0.dp, if (compact) 2.dp else 4.dp, 0.dp, 0.dp)
             .background(color = MaterialTheme.colorScheme.surface),
     ) {
         if (showImportButton) {
             IconButton(
                 onClick = onImportClick,
                 modifier = Modifier
-                    .padding(8.dp)
+                    .padding(buttonPadding)
                     .align(Alignment.CenterStart),
             ) {
                 Icon(
@@ -147,7 +156,7 @@ fun TopAppBar(
             textAlign = TextAlign.Center,
             text = stringResource(id = R.string.app_name),
             color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 24.sp,
+            fontSize = if (compact) 20.sp else 24.sp,
             fontFamily = FontFamily(
                 Font(
                     DeviceFontFamilyName("sans-serif"),
@@ -169,7 +178,7 @@ fun TopAppBar(
                 )
                 IconButton(
                     onClick = { expanded.value = true },
-                    modifier = Modifier.padding(8.dp),
+                    modifier = Modifier.padding(buttonPadding),
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_more_vert),
@@ -455,61 +464,74 @@ fun BottomBar(
     onDeleteRecordingClick: () -> Unit,
     bottomBarState: BottomBarState
 ) {
-    Row(
-        modifier = Modifier
-            .wrapContentHeight()
-            .padding(16.dp, 0.dp)
-            .fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start
-    ) {
-        IconButton(
-            onClick = onDebounceClick(onSettingsClick),
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val compact = maxWidth < BOTTOM_BAR_COMPACT_WIDTH
+        val iconSize = if (compact) 40.dp else 42.dp
+        Row(
             modifier = Modifier
-                .size(42.dp)
-                .align(Alignment.CenterVertically),
+                .wrapContentHeight()
+                .fillMaxWidth()
+                .padding(if (compact) 8.dp else 16.dp, 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_settings),
-                contentDescription = stringResource(id = R.string.settings),
-            )
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        when (bottomBarState) {
-            BottomBarState.READY_TO_START_RECORDING -> {
-                CircleButton(
-                    modifier = Modifier.size(80.dp),
-                    text = stringResource(R.string.button_record),
-                    onClick = onDebounceClick(onStartRecordingClick),
+            IconButton(
+                onClick = onDebounceClick(onSettingsClick),
+                modifier = Modifier
+                    .size(iconSize)
+                    .align(Alignment.CenterVertically),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_settings),
+                    contentDescription = stringResource(id = R.string.settings),
                 )
             }
-            BottomBarState.RECORDING -> {
-                RecordingProgressPanel(
-                    modifier = Modifier,
-                    onPauseRecordingClick = onDebounceClick(onPauseRecordingClick),
-                    onStopRecordingClick = onDebounceClick(onStopRecordingClick),
+            // The slot between the two icons is what the controls have to work with, so they
+            // can never push the records button off screen.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .wrapContentHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (bottomBarState) {
+                    BottomBarState.READY_TO_START_RECORDING -> {
+                        CircleButton(
+                            modifier = Modifier.size(if (compact) 64.dp else 80.dp),
+                            text = stringResource(R.string.button_record),
+                            onClick = onDebounceClick(onStartRecordingClick),
+                        )
+                    }
+                    BottomBarState.RECORDING -> {
+                        RecordingProgressPanel(
+                            modifier = Modifier,
+                            onPauseRecordingClick = onDebounceClick(onPauseRecordingClick),
+                            onStopRecordingClick = onDebounceClick(onStopRecordingClick),
+                            compact = compact,
+                        )
+                    }
+                    BottomBarState.PAUSED -> {
+                        RecordingPausePanel(
+                            modifier = if (compact) Modifier.fillMaxWidth() else Modifier,
+                            onResumeRecordingClick = onDebounceClick(onResumeRecordingClick),
+                            onStopRecordingClick = onDebounceClick(onStopRecordingClick),
+                            onDeleteRecordingClick = onDebounceClick(onDeleteRecordingClick),
+                            compact = compact,
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onDebounceClick(onRecordsListClick),
+                modifier = Modifier
+                    .size(iconSize)
+                    .align(Alignment.CenterVertically),
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_list),
+                    contentDescription = stringResource(id = R.string.records),
                 )
             }
-            BottomBarState.PAUSED -> {
-                RecordingPausePanel(
-                    modifier = Modifier,
-                    onResumeRecordingClick = onDebounceClick(onResumeRecordingClick),
-                    onStopRecordingClick = onDebounceClick(onStopRecordingClick),
-                    onDeleteRecordingClick = onDebounceClick(onDeleteRecordingClick),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        IconButton(
-            onClick = onDebounceClick(onRecordsListClick),
-            modifier = Modifier
-                .size(42.dp)
-                .align(Alignment.CenterVertically),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_list),
-                contentDescription = stringResource(id = R.string.records),
-            )
         }
     }
 }
@@ -548,15 +570,20 @@ fun RecordingProgressPanel(
     modifier: Modifier,
     onPauseRecordingClick: () -> Unit,
     onStopRecordingClick: () -> Unit,
+    compact: Boolean = false,
 ) {
+    val circleSize = if (compact) 64.dp else 80.dp
+    val stopSize = if (compact) 44.dp else 54.dp
+    // Balances the stop button on the other side, so the pause circle stays centered in the row.
+    val leading = if (compact) stopSize + 8.dp else 62.dp
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
 
-        Spacer(modifier = Modifier.size(width = 62.dp, 54.dp))
+        Spacer(modifier = Modifier.size(width = leading, height = stopSize))
         CircleButton(
-            modifier = Modifier.size(80.dp),
+            modifier = Modifier.size(circleSize),
             text = stringResource(R.string.button_pause),
             onClick = onDebounceClick(onPauseRecordingClick),
         )
@@ -565,7 +592,7 @@ fun RecordingProgressPanel(
         IconButton(
             onClick = onDebounceClick(onStopRecordingClick),
             modifier = Modifier
-                .size(54.dp)
+                .size(stopSize)
                 .align(Alignment.CenterVertically),
         ) {
             Icon(
@@ -588,13 +615,25 @@ fun RecordingPausePanel(
     onResumeRecordingClick: () -> Unit,
     onStopRecordingClick: () -> Unit,
     onDeleteRecordingClick: () -> Unit,
+    compact: Boolean = false,
 ) {
+    val gap = if (compact) 6.dp else 8.dp
+    val iconSize = if (compact) 24.dp else 32.dp
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // In a narrow bar the two side buttons share whatever width is left between the settings
+        // and records icons, so all three controls stay on screen instead of running off the edge.
+        val sideButtonModifier = if (compact) {
+            Modifier
+                .weight(1f)
+                .height(48.dp)
+        } else {
+            Modifier.size(94.dp, 48.dp)
+        }
         Button(
-            modifier = Modifier.size(94.dp, 48.dp),
+            modifier = sideButtonModifier,
             onClick = onDebounceClick(onDeleteRecordingClick),
             contentPadding = PaddingValues(6.dp),
             colors = ButtonDefaults.buttonColors(
@@ -616,23 +655,24 @@ fun RecordingPausePanel(
                     text = stringResource(R.string.delete),
                     fontSize = 12.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    modifier = Modifier.size(32.dp).padding(2.dp),
+                    modifier = Modifier.size(iconSize).padding(2.dp),
                     painter = painterResource(id = R.drawable.ic_delete_forever_36),
                     contentDescription = stringResource(id = R.string.delete),
                 )
             }
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(gap))
         CircleButton(
-            modifier = Modifier.size(80.dp),
+            modifier = Modifier.size(if (compact) 64.dp else 80.dp),
             text = stringResource(R.string.button_resume),
             onClick = onDebounceClick(onResumeRecordingClick),
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(gap))
         Button(
-            modifier = Modifier.size(94.dp, 48.dp),
+            modifier = sideButtonModifier,
             onClick = onDebounceClick(onStopRecordingClick),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFF48A54B),
@@ -649,7 +689,7 @@ fun RecordingPausePanel(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Icon(
-                    modifier = Modifier.size(32.dp).padding(2.dp),
+                    modifier = Modifier.size(iconSize).padding(2.dp),
                     painter = painterResource(id = R.drawable.ic_stop),
                     contentDescription = stringResource(R.string.button_stop),
                 )
@@ -659,6 +699,7 @@ fun RecordingPausePanel(
                     text = stringResource(R.string.button_stop),
                     fontSize = 12.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -702,7 +743,8 @@ fun TimePanel(
     isRenameAvailable: Boolean,
     onRenameClick: () -> Unit,
     onDescriptionClick: () -> Unit,
-    onProgressChange: (Float) -> Unit
+    onProgressChange: (Float) -> Unit,
+    compact: Boolean = false,
 ) {
     Column(
         modifier = Modifier
@@ -717,7 +759,7 @@ fun TimePanel(
             text = recordDuration,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleLarge,
-            fontSize = 60.sp,
+            fontSize = if (compact) 40.sp else 60.sp,
             fontWeight = FontWeight.Bold
         )
         Row(
@@ -735,8 +777,8 @@ fun TimePanel(
                 text = recordName,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleLarge,
-                fontSize = 22.sp,
-                lineHeight = 24.sp,
+                fontSize = if (compact) 18.sp else 22.sp,
+                lineHeight = if (compact) 20.sp else 24.sp,
                 overflow = TextOverflow.Ellipsis
             )
             if (isRenameAvailable) {
@@ -744,7 +786,7 @@ fun TimePanel(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_pencil_small),
                     contentDescription = stringResource(id = R.string.rename),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(if (compact) 14.dp else 16.dp),
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
@@ -764,7 +806,10 @@ fun TimePanel(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 modifier = Modifier
                     .wrapContentSize()
@@ -773,19 +818,23 @@ fun TimePanel(
                 text = timeStart,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
-                fontSize = 16.sp,
+                fontSize = if (compact) 14.sp else 16.sp,
             )
-            Spacer(modifier = Modifier.weight(1f))
+            // Takes the space left between the two timestamps, so long info text wraps or is
+            // ellipsized instead of pushing the end time off the panel.
             Text(
                 modifier = Modifier
-                    .wrapContentSize(),
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
                 textAlign = TextAlign.Center,
                 text = recordInfo,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Light
+                fontSize = if (compact) 12.sp else 14.sp,
+                fontWeight = FontWeight.Light,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.weight(1f))
             Text(
                 modifier = Modifier
                     .wrapContentSize()
@@ -794,7 +843,7 @@ fun TimePanel(
                 text = timeEnd,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
-                fontSize = 16.sp,
+                fontSize = if (compact) 14.sp else 16.sp,
                 fontWeight = FontWeight.Normal
             )
         }

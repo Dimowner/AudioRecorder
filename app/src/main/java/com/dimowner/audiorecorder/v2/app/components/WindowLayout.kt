@@ -46,9 +46,13 @@ data class WindowLayout(
     /**
      * Wide-and-short or very wide windows where main screen content should be
      * arranged in two horizontal panes instead of one vertical stack.
+     *
+     * A short window alone is not enough: a narrow one (a foldable's cover display, or a small
+     * split-screen window) would end up with two panes too narrow for the recording controls,
+     * which then get clipped off the right edge. Two panes need at least medium width.
      */
     val useHorizontalLayout: Boolean
-        get() = isCompactHeight || (isExpandedWidth && isLandscape)
+        get() = isAtLeastMediumWidth && (isCompactHeight || (isExpandedWidth && isLandscape))
 }
 
 @Composable

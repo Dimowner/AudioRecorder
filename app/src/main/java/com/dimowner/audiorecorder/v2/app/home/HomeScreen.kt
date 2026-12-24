@@ -330,7 +330,8 @@ internal fun HomeScreen(
                 }
             },
             showImportButton = !uiState.isRecording(),
-            showMenuButton = !uiState.isRecording() && uiState.isShowWaveform
+            showMenuButton = !uiState.isRecording() && uiState.isShowWaveform,
+            compact = windowLayout.isCompactHeight,
         )
     }
     val statusPanels: @Composable () -> Unit = {
@@ -430,7 +431,8 @@ internal fun HomeScreen(
             !uiState.isRecording() && uiState.isShowWaveform,
             onRenameClick = { showRenameDialog.value = true },
             onDescriptionClick = { onAction(HomeScreenAction.ShowDescriptionDialog) },
-            onProgressChange = { onAction(HomeScreenAction.OnProgressBarStateChange(it)) }
+            onProgressChange = { onAction(HomeScreenAction.OnProgressBarStateChange(it)) },
+            compact = windowLayout.isCompactHeight,
         )
     }
     val bottomBar: @Composable () -> Unit = {
@@ -519,30 +521,51 @@ internal fun HomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     topBar()
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        // Keep these panels readable on large screens...
-                        Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
-                            statusPanels()
+                    if (windowLayout.isCompactHeight) {
+                        // A short window (a foldable's cover display, a small split-screen pane):
+                        // the full stack does not fit above the bottom bar, so the content scrolls
+                        // and the waveform gives up height to the time panel.
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
+                                statusPanels()
+                            }
+                            waveformPanel(56.dp)
+                            Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
+                                timePanel()
+                            }
                         }
-                        Spacer(
+                    } else {
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .wrapContentHeight()
-                        )
-                        // ...but let the waveform span the full screen width.
-                        waveformPanel(200.dp)
-                        Spacer(
-                            modifier = Modifier
-                                .weight(1f)
-                                .wrapContentHeight()
-                        )
-                        Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
-                            timePanel()
+                                .fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            // Keep these panels readable on large screens...
+                            Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
+                                statusPanels()
+                            }
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .wrapContentHeight()
+                            )
+                            // ...but let the waveform span the full screen width.
+                            waveformPanel(200.dp)
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .wrapContentHeight()
+                            )
+                            Box(modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH_NARROW)) {
+                                timePanel()
+                            }
                         }
                     }
                 }
