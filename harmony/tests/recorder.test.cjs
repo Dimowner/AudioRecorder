@@ -52,11 +52,11 @@ class MockSession {
     this.cancellations++;
     this.options.setup?.resolve();
   }
-  async close(save) {
-    this.closes.push(save);
+  async close(canSave) {
+    this.closes.push(canSave());
     if (this.options.closeGate) await this.options.closeGate.promise;
     if (this.options.closeFails) throw new Error('Native release error');
-    return this.complete(save && !this.options.saveFails);
+    return this.complete(canSave() && !this.options.saveFails);
   }
 }
 

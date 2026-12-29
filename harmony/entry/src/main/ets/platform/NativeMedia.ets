@@ -5,7 +5,9 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { Archive, ArchiveFiles } from '../core/Archive';
-import { EndSignal, MediaPlatform, MediaSession, RecorderController } from '../core/Session';
+import { MediaSignal, MediaPlatform, MediaSession, RecorderController } from '../core/Session';
+
+const TERMINAL_EVENT_TIMEOUT_MS: number = 2000;
 
 class PrivateFiles implements ArchiveFiles {
   private readonly root: string;
@@ -58,7 +60,14 @@ class Capture implements MediaSession {
   private readonly archive: Archive;
   private recorder?: media.AVRecorder;
   private output?: fs.File;
-  private finalized: boolean = false;
+  private report?: (signal: MediaSignal) => void;
+  private sawStarted: boolean = false;
+  private stopIssued: boolean = false;
+  private releaseIssued: boolean = false;
+  private userStopped: boolean = false;
+  private userReleased: boolean = false;
+  private failed: boolean = false;
+  private terminalEvent?: (state: media.AVRecorderState) => void;
 
   constructor(id: string, files: PrivateFiles, archive: Archive) {
     this.id = id;
@@ -66,15 +75,16 @@ class Capture implements MediaSession {
     this.archive = archive;
   }
 
-  async start(allowed: () => boolean, onEnd: (signal: EndSignal) => void): Promise<void> {
+  async start(allowed: () => boolean, onSignal: (signal: MediaSignal) => void): Promise<void> {
     if (!allowed()) return;
     this.output = fs.openSync(this.files.path(this.archive.pending(this.id)), fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE);
     const recorder = await media.createAVRecorder();
     this.recorder = recorder;
     if (!allowed()) return;
-    recorder.on('error', () => onEnd('error'));
-    recorder.on('stateChange', (state: media.AVRecorderState) => {
-      if (state === 'error' || state === 'paused' || state === 'stopped' || state === 'released') onEnd('error');
+    this.report = onSignal;
+    recorder.on('error', () => this.nativeError());
+    recorder.on('stateChange', (state: media.AVRecorderState, reason: media.StateChangeReason) => {
+      this.nativeState(state, reason === media.StateChangeReason.USER);
     });
     const profile: media.AVRecorderProfile = {
       audioBitrate: 96000,
@@ -93,34 +103,82 @@ class Capture implements MediaSession {
   }
 
   cancelStart(): void {
-    // The controller invalidates allowed() synchronously. Let an already issued
-    // native call finish before releasing the recorder it might still use.
+    // The property can already reflect a completed transition while its event is queued.
+    const state = this.recorder?.state;
+    if (state === 'started' || state === 'paused') this.report?.('started');
   }
 
-  async close(save: boolean): Promise<boolean> {
+  async close(canSave: () => boolean): Promise<boolean> {
+    let stopped = false;
+    let released = false;
     const recorder = this.recorder;
     if (recorder !== undefined) {
-      if (recorder.state === 'started') {
+      const state = recorder.state;
+      if (!this.stopIssued && (state === 'started' || state === 'paused' || (state === 'prepared' && this.sawStarted))) {
+        this.stopIssued = true;
         try {
           await recorder.stop();
-          this.finalized = save;
+          if (canSave() && !this.failed) stopped = await this.waitForTerminal('stopped');
         } catch (_) {
-          // Still release the microphone. A failed stop never publishes this file.
+          this.nativeError();
         }
       }
-      if (recorder.state !== 'released') await recorder.release();
+      if (recorder.state !== 'released') {
+        this.releaseIssued = true;
+        await recorder.release();
+        if (stopped && canSave() && !this.failed) released = await this.waitForTerminal('released');
+      }
       this.recorder = undefined;
     }
+    const keep = stopped && released && canSave() && !this.failed &&
+      this.files.fileSize(this.archive.pending(this.id)) > 0;
     if (this.output !== undefined) {
-      if (this.finalized) fs.fsyncSync(this.output.fd);
+      if (keep) fs.fsyncSync(this.output.fd);
       fs.closeSync(this.output);
       this.output = undefined;
     }
-    if (this.finalized && this.files.fileSize(this.archive.pending(this.id)) <= 0) {
-      this.finalized = false;
+    const publish = keep && canSave() && !this.failed;
+    this.archive.finish(this.id, publish);
+    this.report = undefined;
+    return publish;
+  }
+
+  private nativeState(state: media.AVRecorderState, user: boolean): void {
+    if (state === 'started') {
+      this.sawStarted = true;
+      if (!user) this.nativeError();
+      this.report?.('started');
+    } else if (state === 'stopped' && user && this.stopIssued) {
+      this.userStopped = true;
+      this.terminalEvent?.('stopped');
+    } else if (state === 'released' && user && this.releaseIssued) {
+      this.userReleased = true;
+      this.terminalEvent?.('released');
+    } else if (state === 'error' || state === 'paused' || state === 'stopped' || state === 'released') {
+      this.nativeError();
     }
-    this.archive.finish(this.id, this.finalized);
-    return this.finalized;
+  }
+
+  private nativeError(): void {
+    this.failed = true;
+    this.terminalEvent?.('error');
+    this.report?.('error');
+  }
+
+  private async waitForTerminal(expected: media.AVRecorderState): Promise<boolean> {
+    // A resolved command is not enough: a system interruption can also end a
+    // recording. Require the matching USER event, with a bounded wait to discard.
+    if (this.failed) return false;
+    if (expected === 'stopped' ? this.userStopped : this.userReleased) return true;
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => this.terminalEvent?.('error'), TERMINAL_EVENT_TIMEOUT_MS);
+      this.terminalEvent = (state: media.AVRecorderState) => {
+        if (state !== expected && state !== 'error') return;
+        clearTimeout(timeout);
+        this.terminalEvent = undefined;
+        resolve(state === expected);
+      };
+    });
   }
 }
 
@@ -134,7 +192,7 @@ class Playback implements MediaSession {
     this.path = path;
   }
 
-  async start(allowed: () => boolean, onEnd: (signal: EndSignal) => void): Promise<void> {
+  async start(allowed: () => boolean, onEnd: (signal: MediaSignal) => void): Promise<void> {
     if (!allowed()) return;
     const player = await media.createAVPlayer();
     this.player = player;
@@ -158,7 +216,7 @@ class Playback implements MediaSession {
     this.settleSource?.(false);
   }
 
-  async close(_save: boolean): Promise<boolean> {
+  async close(_canSave: () => boolean): Promise<boolean> {
     if (this.player !== undefined) {
       if (this.player.state !== 'released') await this.player.release();
       this.player = undefined;

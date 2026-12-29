@@ -10,7 +10,9 @@ An independent ArkTS/ArkUI Stage application in the AudioRecorder source tree. I
 
 Recordings are AAC, mono, 48 kHz, 96 kb/s, in an M4A container. The app declares only the in-use microphone permission; it does not record system audio, start a background task, use the network, send telemetry, or obtain storage permissions. Files are kept in the app's private `filesDir/recordings` directory, not published to shared storage. Clearing app data or uninstalling removes these files. There is no export or backup feature in this port.
 
-An unfinished capture starts as a hidden `.pending` file. The app does not list or play it. Only a successful stop, release, file close and same-directory rename publish a nonempty recording. Forced termination, a native recorder error or an unsuccessful stop can lose the in-progress recording. Recognized abandoned pending files are removed on the next cold start; the app does not repair incomplete media. If cleanup fails, the app disables new audio sessions until **Retry cleanup** succeeds or the app is closed. No file is silently renamed over an existing destination.
+An unfinished capture starts as a hidden `.pending` file. The app does not list or play it. If startup is cancelled but the recorder reports that it has started, the app issues stop then release without waiting for the start promise; the incomplete file is never published. To save an active recording, stop and release must succeed and report the matching user-initiated state changes. An error or a missing acknowledgement (two seconds after the command returns) causes the capture to be discarded. The nonempty file is synced, closed and renamed in place only after successful finalization. No existing file is replaced.
+
+The app tries to remove recognized abandoned pending files on the next cold start; it does not repair incomplete media. If cleanup fails, new audio sessions stay disabled until **Retry cleanup** succeeds. Retrying cleanup never saves the previously failed recording. If a native call stalls indefinitely without reporting a usable state, the app does not start a second session; close the app and reopen it to retry cleanup.
 
 ## Build an unsigned debug HAP
 
@@ -31,10 +33,10 @@ With Node.js (tested with v24) and the same DevEco toolchain:
 
 ```powershell
 node "$env:DEVECO_SDK_HOME\hvigor\hvigor\node_modules\typescript\lib\tsc.js" --strict --target ES2022 --module commonjs --outDir .test-output entry/src/main/ets/core/Archive.ts entry/src/main/ets/core/Session.ts
-if ($LASTEXITCODE -eq 0) { node --test tests/recorder.test.cjs }
+if ($LASTEXITCODE -eq 0) { node --test tests/recorder.test.cjs tests/native-media.test.cjs }
 ```
 
-The tests run the same TypeScript archive rules and session controller used by the UI, using a fake media platform and disposable files of zero-filled bytes. They check visibility and permission gates, asynchronous cancellation, stop/finalize races, errors and cleanup retry, playback and stale callbacks, persisted rename/delete, collision protection and abandoned-file cleanup. They do not start a microphone or decode audio.
+The tests run the same archive and session controller used by the UI. They also run the transpiled native adapter with a fake Media Kit that can hold command promises open while delivering state or error callbacks. They check that a cancelled native start is stopped and released once, write errors and system stops cannot publish partial data, successful finalization waits for native confirmations, and cleanup blocks new audio until retry. Additional cases cover playback state, persisted rename/delete and collision protection. They use only disposable zero-filled files and never start a microphone or decode audio.
 
 ## Device acceptance checklist (not yet run)
 
