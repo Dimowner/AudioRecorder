@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Private foreground audio recording and playback"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Local recordings"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Audio Recorder (Local Port)"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "Use the microphone only after you tap Record, to save audio on this device."
+    }
+  ]
+}

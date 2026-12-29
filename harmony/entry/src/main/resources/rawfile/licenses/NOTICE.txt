@@ -1,0 +1,8 @@
+Audio Recorder for HarmonyOS (unofficial port)
+Distributed under the Apache License, Version 2.0.
+
+Based on the workflow of Audio Recorder for Android
+Copyright 2019 Dmytro Ponomarenko and contributors
+https://github.com/Dimowner/AudioRecorder
+
+This separately written port is not an official Dimowner release.
