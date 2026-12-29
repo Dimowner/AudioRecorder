@@ -1,0 +1,6 @@
+{
+  "modelVersion": "6.1.1",
+  "description": "Audio Recorder foreground-only HarmonyOS port",
+  "dependencies": {},
+  "devDependencies": {}
+}
