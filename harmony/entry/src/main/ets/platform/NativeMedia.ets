@@ -70,6 +70,7 @@ class Capture implements MediaSession {
   private userReleased: boolean = false;
   private failed: boolean = false;
   private terminalEvent?: (state: media.AVRecorderState) => void;
+  private interruptCommand?: (state: media.AVRecorderState, abnormal: boolean) => void;
 
   constructor(id: string, files: PrivateFiles, archive: Archive) {
     this.id = id;
@@ -104,14 +105,13 @@ class Capture implements MediaSession {
     if (allowed()) await recorder.start();
   }
 
-  cancelStart(): void {
+  cancelStart(): boolean {
     // The property can already reflect a completed transition while its event is queued.
     const state = this.recorder?.state;
     if (state === 'error' || state === 'stopped' || state === 'released') {
       this.nativeAbortState(state);
-    } else if (state === 'started' || state === 'paused') {
-      this.report?.('started');
     }
+    return state === 'started' || state === 'paused';
   }
 
   async close(canSave: () => boolean): Promise<boolean> {
@@ -124,16 +124,16 @@ class Capture implements MediaSession {
         (state === 'started' || state === 'paused' || (state === 'prepared' && this.sawStarted))) {
         this.stopIssued = true;
         try {
-          await recorder.stop();
-          if (canSave() && !this.failed) stopped = await this.waitForTerminal('stopped');
+          const confirmed = await this.runCommand(() => recorder.stop());
+          if (confirmed && canSave() && !this.failed) stopped = await this.waitForTerminal('stopped');
         } catch (_) {
           this.nativeError();
         }
       }
       if (!this.sawReleased && recorder.state !== 'released') {
         this.releaseIssued = true;
-        await recorder.release();
-        if (stopped && canSave() && !this.failed) released = await this.waitForTerminal('released');
+        const confirmed = await this.runCommand(() => recorder.release(), () => !stopped || !canSave() || this.failed);
+        if (confirmed && stopped && canSave() && !this.failed) released = await this.waitForTerminal('released');
       }
       this.recorder = undefined;
     }
@@ -162,6 +162,7 @@ class Capture implements MediaSession {
       this.sawReleased = true;
       this.userReleased = true;
       this.terminalEvent?.('released');
+      this.interruptCommand?.('released', false);
     } else if (state === 'error' || state === 'stopped' || state === 'released') {
       this.nativeAbortState(state);
     } else if (state === 'paused') {
@@ -178,12 +179,31 @@ class Capture implements MediaSession {
     // Only a known state transition, not the separate error callback, proves
     // stop is no longer needed and cleanup can proceed during an in-flight start.
     this.nativeError('terminated');
+    this.interruptCommand?.(state, true);
   }
 
   private nativeError(signal: MediaSignal = 'error'): void {
     this.failed = true;
     this.terminalEvent?.('error');
     this.report?.(signal);
+    if (this.sawReleased) this.interruptCommand?.('released', false);
+  }
+
+  private async runCommand(command: () => Promise<void>, releaseCanDiscard?: () => boolean): Promise<boolean> {
+    // An abnormal terminal state can preempt a hung stop for discard only.
+    // While releasing, only an observed release permits early close, and only
+    // if saving is already vetoed. A matching USER event alone cannot save.
+    const interrupted = new Promise<boolean>((resolve) => {
+      this.interruptCommand = (state: media.AVRecorderState, abnormal: boolean) => {
+        const discard = releaseCanDiscard === undefined ? abnormal : state === 'released' && releaseCanDiscard();
+        if (discard) resolve(false);
+      };
+    });
+    try {
+      return await Promise.race([command().then(() => true), interrupted]);
+    } finally {
+      this.interruptCommand = undefined;
+    }
   }
 
   private async waitForTerminal(expected: media.AVRecorderState): Promise<boolean> {
@@ -208,23 +228,30 @@ class Playback implements MediaSession {
   private player?: media.AVPlayer;
   private input?: fs.File;
   private settleSource?: (ready: boolean) => void;
+  private sawReleased: boolean = false;
+  private notifyReleased?: () => void;
 
   constructor(path: string) {
     this.path = path;
   }
 
-  async start(allowed: () => boolean, onEnd: (signal: MediaSignal) => void): Promise<void> {
+  async start(allowed: () => boolean, onSignal: (signal: MediaSignal) => void): Promise<void> {
     if (!allowed()) return;
     const player = await media.createAVPlayer();
     this.player = player;
     if (!allowed()) return;
     this.input = fs.openSync(this.path, fs.OpenMode.READ_ONLY);
     const size = fs.statSync(this.input.fd).size;
-    player.on('error', () => onEnd('error'));
+    player.on('error', () => onSignal('error'));
     player.on('stateChange', (state: media.AVPlayerState) => {
       if (state === 'initialized') this.settleSource?.(true);
-      if (state === 'completed') onEnd('completed');
-      if (state === 'error' || state === 'paused' || state === 'stopped' || state === 'released') onEnd('error');
+      if (state === 'playing') onSignal('started');
+      if (state === 'completed') onSignal('completed');
+      if (state === 'released') {
+        this.sawReleased = true;
+        this.notifyReleased?.();
+      }
+      if (state === 'error' || state === 'paused' || state === 'stopped' || state === 'released') onSignal('terminated');
     });
     const ready = await this.initializeSource(player, this.input.fd, size);
     if (!allowed()) return;
@@ -233,13 +260,25 @@ class Playback implements MediaSession {
     if (allowed()) await player.play();
   }
 
-  cancelStart(): void {
+  cancelStart(): boolean {
     this.settleSource?.(false);
+    // AVPlayer.release() is valid in every state except 'released'. If
+    // creation is pending there is no handle yet; start() checks the gate on return.
+    return this.player !== undefined;
   }
 
   async close(_canSave: () => boolean): Promise<boolean> {
-    if (this.player !== undefined) {
-      if (this.player.state !== 'released') await this.player.release();
+    this.settleSource?.(false);
+    const player = this.player;
+    if (player !== undefined) {
+      if (!this.sawReleased && player.state !== 'released') {
+        const released = new Promise<void>((resolve) => { this.notifyReleased = () => resolve(); });
+        try {
+          await Promise.race([player.release(), released]);
+        } finally {
+          this.notifyReleased = undefined;
+        }
+      }
       this.player = undefined;
     }
     if (this.input !== undefined) {
@@ -260,7 +299,7 @@ class Playback implements MediaSession {
       try {
         player.fdSrc = { fd: fd, offset: 0, length: length };
       } catch (_) {
-        this.settleSource(false);
+        this.settleSource?.(false);
       }
     });
   }

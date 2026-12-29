@@ -19,7 +19,8 @@ export interface ViewState {
 // especially immediately before issuing the native start()/play() command.
 export interface MediaSession {
   start(allowed: () => boolean, onSignal: (signal: MediaSignal) => void): Promise<void>;
-  cancelStart(): void;
+  // True if close can safely proceed now, before start() settles.
+  cancelStart(): boolean;
   // Re-sample immediately before publishing: a native error can arrive during close.
   close(canSave: () => boolean): Promise<boolean>;
 }
@@ -196,24 +197,30 @@ export class RecorderController {
       await this.finishStart(op);
       return;
     }
-    this.startTime = Date.now();
-    this.setPhase(op.recording ? 'recording' : 'playing', '');
+    if (this.phase !== 'playing') {
+      this.startTime = Date.now();
+      this.setPhase(op.recording ? 'recording' : 'playing', '');
+    }
   }
 
   private onSignal(op: Operation, signal: MediaSignal): void {
     if (this.op !== op) return;
     if (signal === 'error' || signal === 'terminated') op.failed = true;
     if (this.phase === 'closing' || this.phase === 'blocked') return;
+    const starting = this.phase === 'starting' || this.phase === 'playLoading';
     if (signal === 'started') {
       op.nativeStarted = true;
-      if (this.phase === 'starting' && !this.canStart(op)) this.finishStart(op).catch(() => {});
+      if (starting && !this.canStart(op)) {
+        this.finishStart(op).catch(() => {});
+      } else if (this.phase === 'playLoading') {
+        this.startTime = Date.now();
+        this.setPhase('playing', '');
+      }
       return;
     }
-    if (this.phase === 'starting' && signal === 'terminated') {
-      // The recorder has left its active states; release even if the prior
-      // start command is still pending or the user already cancelled it.
+    if (starting && signal === 'terminated') {
       this.finishStart(op).catch(() => {});
-    } else if (this.phase === 'starting' || this.phase === 'playLoading') {
+    } else if (starting && signal !== 'completed') {
       this.cancelPending(op).catch(() => {});
     } else {
       op.finishMessage = signal === 'completed' ? 'Playback finished.' :
@@ -244,7 +251,7 @@ export class RecorderController {
     }
     this.message = 'Cancelling…';
     this.publish();
-    op.session?.cancelStart();
+    if (op.session?.cancelStart()) await this.finishStart(op);
   }
 
   private async finishStart(op: Operation): Promise<void> {
@@ -264,12 +271,13 @@ export class RecorderController {
     } catch (_) {
       // A retry only cleans up; it cannot publish after a failed release or file operation.
       op.failed = true;
-      this.setPhase('blocked', 'Cleanup incomplete. No new recording can start. Retry cleanup or close the app.');
+      this.setPhase('blocked', 'Cleanup incomplete. No new audio can start. Retry cleanup or close the app.');
     }
   }
 
   private canStart(op: Operation): boolean {
-    return this.op === op && this.visible() && !op.cancelled && !op.failed;
+    return this.op === op && this.phase !== 'closing' && this.phase !== 'blocked' &&
+      this.visible() && !op.cancelled && !op.failed;
   }
 
   private visible(): boolean {

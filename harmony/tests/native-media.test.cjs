@@ -29,25 +29,31 @@ function harness(options = {}) {
   const names = new Map();
   const calls = [];
   const recorders = [];
+  const players = [];
   let permissionChecks = 0;
   const timers = new Map();
   let timerId = 0;
   const dirEntries = () => [...names.keys()].map(name => name.slice(root.length + 1));
   const fileIo = {
-    OpenMode: { CREATE: 1, READ_WRITE: 2 },
+    OpenMode: { CREATE: 1, READ_WRITE: 2, READ_ONLY: 4 },
     accessSync: name => name === root || names.has(name),
     listFileSync: () => {
       if (options.listFails) throw new Error('Folder unavailable');
       return dirEntries();
     },
-    openSync(name) {
+    openSync(name, mode) {
+      if (mode === 4) {
+        assert.ok(name.endsWith('.m4a') && names.has(name));
+        calls.push('open input');
+        return { fd: 5 };
+      }
       assert.ok(name.endsWith('.pending'));
       names.set(name, Buffer.alloc(256)); // Zero bytes, never captured or encoded audio.
       calls.push('open');
       return { fd: 4 };
     },
-    statSync: name => ({ size: names.get(name).length, isFile: () => true }),
-    closeSync: () => calls.push('close fd'),
+    statSync: name => ({ size: name === 5 ? 128 : names.get(name).length, isFile: () => true }),
+    closeSync: file => calls.push(file.fd === 5 ? 'close input' : 'close fd'),
     fsyncSync: () => calls.push('sync fd'),
     unlinkSync(name) {
       calls.push('unlink');
@@ -92,6 +98,43 @@ function harness(options = {}) {
     error(code = 5400103) { this.listeners.error({ code }); }
   }
 
+  class FakePlayer {
+    state = 'idle';
+    listeners = {};
+    on(type, callback) { this.listeners[type] = callback; }
+    setState(state) {
+      this.state = state;
+      this.listeners.stateChange?.(state, USER);
+    }
+    set fdSrc(source) {
+      assert.equal(source.fd, 5);
+      assert.equal(source.offset, 0);
+      assert.equal(source.length, 128);
+      calls.push('source');
+      if (!options.holdSource) this.setState('initialized');
+    }
+    async prepare() {
+      assert.equal(this.state, 'initialized');
+      calls.push('prepare player');
+      if (options.preparePlayerGate) return options.preparePlayerGate.promise;
+      this.setState('prepared');
+    }
+    async play() {
+      assert.equal(this.state, 'prepared');
+      calls.push('play');
+      if (options.playGate) return options.playGate.promise;
+      this.setState('playing');
+    }
+    async release() {
+      calls.push('release player');
+      assert.notEqual(this.state, 'released');
+      if (options.releasePlayerGate) await options.releasePlayerGate.promise;
+      if (options.releasePlayerFails) throw new Error('Cannot release player');
+      this.setState('released');
+    }
+    error() { this.listeners.error({ code: 5400102 }); }
+  }
+
   const modules = new Map([
     ['../core/Archive', require('../.test-output/Archive.js')],
     ['../core/Session', require('../.test-output/Session.js')],
@@ -105,6 +148,13 @@ function harness(options = {}) {
         const recorder = new FakeRecorder();
         recorders.push(recorder);
         return recorder;
+      },
+      async createAVPlayer() {
+        calls.push('create player');
+        if (options.createPlayerGate) await options.createPlayerGate.promise;
+        const player = new FakePlayer();
+        players.push(player);
+        return player;
       }
     } }],
     ['@kit.AbilityKit', { abilityAccessCtrl: {
@@ -129,11 +179,17 @@ function harness(options = {}) {
   let state;
   controller.observe(value => { state = value; });
   const show = () => { controller.setForeground(true); controller.setPageVisible(true); };
-  return { names, calls, recorders, controller, show, state: () => state,
+  return { names, calls, recorders, players, controller, show, state: () => state,
     pending: () => dirEntries().filter(name => name.endsWith('.pending')),
     saved: () => dirEntries().filter(name => name.endsWith('.m4a')),
     createPending: () => names.set(`${root}/.1721000000000-000001.pending`, Buffer.alloc(1)),
+    addFixture() {
+      names.set(`${root}/1721000000000-000001__fixture.m4a`, Buffer.alloc(128));
+      controller.refresh();
+      return state.records[0].id;
+    },
     permissionChecks: () => permissionChecks,
+    timerCount: () => timers.size,
     expireTimers: () => [...timers.values()].forEach(callback => callback())
   };
 }
@@ -459,3 +515,277 @@ for (const failure of ['unlinkFails', 'listFails']) {
     await h.controller.stop();
   });
 }
+
+const playCalls = ['create player', 'open input', 'source', 'prepare player', 'play'];
+const playClose = ['release player', 'close input'];
+
+for (const trigger of ['hide before event', 'stop after event', 'hide before callback', 'playing not delivered']) {
+  test(`hide or stop releases a held native play command: ${trigger}`, async () => {
+    const options = { playGate: gate(), releasePlayerGate: gate() };
+    const h = harness(options);
+    h.controller.initialize();
+    const id = h.addFixture();
+    h.show();
+    const play = h.controller.play(id);
+    await turn();
+    const player = h.players[0];
+    assert.deepEqual(h.calls, playCalls);
+    if (trigger === 'stop after event') {
+      player.setState('playing');
+      assert.equal(h.state().phase, 'playing');
+    }
+    if (trigger === 'hide before callback') player.state = 'playing';
+    const stop = trigger === 'stop after event' ? h.controller.stop() : h.controller.setForeground(false);
+    if (trigger === 'hide before event') player.setState('playing');
+    assert.equal(h.state().phase, 'closing');
+    assert.deepEqual(h.calls, [...playCalls, 'release player']);
+    h.show();
+    await h.controller.play(id);
+    await h.controller.record();
+    assert.equal(h.players.length, 1);
+    assert.equal(h.permissionChecks(), 0);
+    options.releasePlayerGate.resolve();
+    await turn();
+    await stop;
+    assert.equal(h.state().phase, 'idle');
+    assert.deepEqual(h.calls, [...playCalls, ...playClose]);
+    assert.deepEqual(h.saved(), ['1721000000000-000001__fixture.m4a']);
+
+    const old = options.playGate;
+    options.playGate = undefined;
+    await h.controller.play(id);
+    player.setState('completed');
+    player.error();
+    old.reject(new Error('late play failure'));
+    await play;
+    assert.equal(h.state().phase, 'playing');
+    await h.controller.stop();
+    assert.deepEqual(h.calls, [...playCalls, ...playClose, ...playCalls, ...playClose]);
+  });
+}
+
+for (const event of ['error', 'paused', 'completed', 'stopped', 'released', 'raw error']) {
+  test(`held playback reacts to ${event} without waiting for play()`, async () => {
+    const options = { playGate: gate(), releasePlayerGate: gate() };
+    const h = harness(options);
+    h.controller.initialize();
+    const id = h.addFixture();
+    h.show();
+    const play = h.controller.play(id);
+    await turn();
+    const player = h.players[0];
+    if (event === 'raw error') player.error();
+    else player.setState(event);
+    if (event === 'released') {
+      assert.deepEqual(h.calls, [...playCalls, 'close input']);
+    } else {
+      assert.deepEqual(h.calls, [...playCalls, 'release player']);
+      options.releasePlayerGate.resolve();
+    }
+    await turn();
+    assert.equal(h.state().phase, 'idle');
+    assert.equal(h.calls.filter(x => x === 'close input').length, 1);
+    options.playGate.resolve();
+    await play;
+    assert.equal(h.state().phase, 'idle');
+    assert.equal(h.permissionChecks(), 0);
+  });
+}
+
+test('in-flight create stays cancelled, waits for ownership, and never opens a source', async () => {
+  const options = { createPlayerGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  const id = h.addFixture();
+  h.show();
+  const play = h.controller.play(id);
+  h.controller.setForeground(false);
+  h.show();
+  await h.controller.play(id);
+  assert.deepEqual(h.calls, ['create player']);
+  assert.equal(h.state().phase, 'playLoading');
+  options.createPlayerGate.resolve();
+  await play;
+  assert.deepEqual(h.calls, ['create player', 'release player']);
+  assert.equal(h.state().phase, 'idle');
+});
+
+for (const trigger of ['stop during source init', 'source timeout', 'hide during prepare', 'error during prepare']) {
+  test(`playback setup cleans up without starting audio: ${trigger}`, async () => {
+    const duringPrepare = trigger.endsWith('prepare');
+    const options = duringPrepare ? { preparePlayerGate: gate() } : { holdSource: true };
+    const h = harness(options);
+    h.controller.initialize();
+    const id = h.addFixture();
+    h.show();
+    const play = h.controller.play(id);
+    await turn();
+    const expected = playCalls.slice(0, duringPrepare ? 4 : 3);
+    assert.deepEqual(h.calls, expected);
+    if (trigger === 'hide during prepare') h.controller.setPageVisible(false);
+    if (trigger === 'error during prepare') h.players[0].setState('error');
+    if (trigger === 'stop during source init') await h.controller.stop();
+    if (trigger === 'source timeout') h.expireTimers();
+    await turn();
+    assert.deepEqual(h.calls, [...expected, ...playClose]);
+    assert.equal(h.timerCount(), 0);
+    assert.equal(h.state().phase, 'idle');
+    if (duringPrepare) options.preparePlayerGate.resolve();
+    else h.players[0].listeners.stateChange('initialized', USER);
+    await play;
+    assert.deepEqual(h.calls, [...expected, ...playClose]);
+  });
+}
+
+for (const alreadyReleased of [false, true]) {
+  test(`failed playback release blocks until Retry cleanup; previously released=${alreadyReleased}`, async () => {
+    const options = { releasePlayerFails: true };
+    const h = harness(options);
+    h.controller.initialize();
+    const id = h.addFixture();
+    h.show();
+    await h.controller.play(id);
+    await h.controller.stop();
+    assert.equal(h.state().phase, 'blocked');
+    await h.controller.play(id);
+    assert.deepEqual(h.calls, [...playCalls, 'release player']);
+    options.releasePlayerFails = false;
+    if (alreadyReleased) h.players[0].listeners.stateChange('released', USER);
+    await h.controller.retryCleanup();
+    assert.deepEqual(h.calls, [...playCalls, 'release player', ...(alreadyReleased ? [] : ['release player']), 'close input']);
+    assert.equal(h.state().phase, 'idle');
+  });
+}
+
+test('authoritative player release closes the input even if release() still awaits its result', async () => {
+  const options = { releasePlayerGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  const id = h.addFixture();
+  h.show();
+  await h.controller.play(id);
+  const close = h.controller.stop();
+  const player = h.players[0];
+  player.error();
+  await turn();
+  assert.deepEqual(h.calls, [...playCalls, 'release player']);
+  player.setState('released');
+  await close;
+  options.releasePlayerGate.reject(new Error('late player release rejection'));
+  await turn();
+  assert.deepEqual(h.calls, [...playCalls, ...playClose]);
+  assert.equal(h.state().phase, 'idle');
+});
+
+for (const state of ['error', 'stopped', 'released']) {
+  test(`unexpected recorder ${state} while stop is held releases or discards without waiting`, async () => {
+    const options = { stopGate: gate(), releaseGate: gate() };
+    const h = harness(options);
+    h.controller.initialize();
+    h.show();
+    await h.controller.record();
+    const recorder = h.recorders[0];
+    h.controller.setForeground(false);
+    assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+    recorder.setState(state, BACKGROUND);
+    await turn();
+    const expected = state === 'released' ? ['open', 'start', 'stop'] : ['open', 'start', 'stop', 'release'];
+    assert.deepEqual(h.calls, state === 'released' ? [...expected, 'close fd', 'unlink'] : expected);
+    if (state !== 'released') {
+      assert.equal(h.pending().length, 1);
+      options.releaseGate.resolve();
+      await turn();
+    }
+    assert.equal(h.state().phase, 'idle');
+    assert.deepEqual(h.pending(), []);
+    assert.deepEqual(h.saved(), []);
+    recorder.listeners.stateChange(state, BACKGROUND);
+    options.stopGate.reject(new Error('late stop rejection'));
+    await turn();
+    assert.deepEqual(h.calls, [...expected, 'close fd', 'unlink']);
+  });
+}
+
+test('a bare recorder error or USER stopped cannot bypass the held stop command', async () => {
+  const options = { stopGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  const recorder = h.recorders[0];
+  recorder.error();
+  recorder.setState('stopped', USER);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+  assert.equal(h.state().phase, 'closing');
+  options.stopGate.resolve();
+  await close;
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  assert.deepEqual(h.saved(), []);
+});
+
+test('unexpected released during a held recorder release proves cleanup, never publication', async () => {
+  const options = { releaseGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  h.recorders[0].setState('error', BACKGROUND);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  assert.equal(h.pending().length, 1);
+  h.recorders[0].setState('released', BACKGROUND);
+  await turn();
+  assert.equal(h.state().phase, 'idle');
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  options.releaseGate.reject(new Error('late release rejection'));
+  await close;
+  assert.deepEqual(h.saved(), []);
+});
+
+test('matching USER confirmations do not publish before both recorder command promises succeed', async () => {
+  const options = { stopGate: gate(), releaseGate: gate(), manualStopEvent: true, manualReleaseEvent: true };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  const recorder = h.recorders[0];
+  recorder.setState('stopped', USER);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+  options.stopGate.resolve();
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  recorder.setState('released', USER);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  assert.deepEqual(h.saved(), []);
+  options.releaseGate.resolve();
+  await close;
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'sync fd', 'close fd', 'publish']);
+  assert.equal(h.saved().length, 1);
+});
+
+test('known USER release can bypass a held release result only after a capture error cancels saving', async () => {
+  const options = { releaseGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  await turn();
+  h.recorders[0].setState('released', USER);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  h.recorders[0].error();
+  await close;
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  options.releaseGate.reject(new Error('late release rejection'));
+  await turn();
+  assert.deepEqual(h.saved(), []);
+});
