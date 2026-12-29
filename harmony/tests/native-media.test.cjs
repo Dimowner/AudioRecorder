@@ -844,6 +844,27 @@ test('unexpected released during a held recorder release proves cleanup, never p
   assert.deepEqual(h.saved(), []);
 });
 
+test('recorder discards an error visible before release even if fault callbacks arrive late', async () => {
+  const options = { stopGate: gate(), manualStopEvent: true };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  const recorder = h.recorders[0];
+  recorder.setState('stopped', USER);
+  recorder.state = 'error'; // The getter updates before either fault callback is dispatched.
+  options.stopGate.resolve();
+  await close;
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  assert.deepEqual(h.saved(), []);
+  assert.deepEqual(h.pending(), []);
+  recorder.error();
+  recorder.listeners.stateChange('error', BACKGROUND);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+});
+
 test('matching USER confirmations do not publish before both recorder command promises succeed', async () => {
   const options = { stopGate: gate(), releaseGate: gate(), manualStopEvent: true, manualReleaseEvent: true };
   const h = harness(options);

@@ -130,7 +130,11 @@ class Capture implements MediaSession {
           this.nativeError();
         }
       }
-      if (!this.sawReleased && recorder.state !== 'released') {
+      // release() can succeed from error and replace that state before its
+      // notification arrives. Preserve the observable fault for the save gate.
+      const beforeRelease = recorder.state;
+      if (beforeRelease === 'error' && !this.failed) this.nativeError();
+      if (!this.sawReleased && beforeRelease !== 'released') {
         this.releaseIssued = true;
         const confirmed = await this.runCommand(() => recorder.release(), () => !stopped || !canSave() || this.failed);
         if (confirmed && stopped && canSave() && !this.failed) released = await this.waitForTerminal('released');
