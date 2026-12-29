@@ -85,7 +85,7 @@ class Capture implements MediaSession {
     this.recorder = recorder;
     if (!allowed()) return;
     this.report = onSignal;
-    recorder.on('error', () => this.nativeError());
+    recorder.on('error', () => this.nativeErrorEvent());
     recorder.on('stateChange', (state: media.AVRecorderState, reason: media.StateChangeReason) => {
       this.nativeState(state, reason === media.StateChangeReason.USER);
     });
@@ -158,6 +158,7 @@ class Capture implements MediaSession {
     } else if (state === 'stopped' && user && this.stopIssued) {
       this.userStopped = true;
       this.terminalEvent?.('stopped');
+      this.interruptCommand?.('stopped', false);
     } else if (state === 'released' && user && this.releaseIssued) {
       this.sawReleased = true;
       this.userReleased = true;
@@ -176,10 +177,25 @@ class Capture implements MediaSession {
   private nativeAbortState(state: media.AVRecorderState): void {
     this.sawAbortState = true;
     if (state === 'released') this.sawReleased = true;
-    // Only a known state transition, not the separate error callback, proves
-    // stop is no longer needed and cleanup can proceed during an in-flight start.
+    // A terminal state is sufficient for discard-only cleanup, not saving.
     this.nativeError('terminated');
     this.interruptCommand?.(state, true);
+  }
+
+  private nativeErrorEvent(): void {
+    const state = this.recorder?.state;
+    if (state === undefined) return;
+    // The SDK may update state before delivering its stateChange callback.
+    // The raw error vetoes saving regardless, but does not prove termination.
+    if (state === 'error' || state === 'stopped' || state === 'released') {
+      this.nativeAbortState(state);
+      return;
+    }
+    this.nativeError();
+    if (state === 'started' || state === 'paused') {
+      this.sawStarted = true;
+      this.report?.('started');
+    }
   }
 
   private nativeError(signal: MediaSignal = 'error'): void {
@@ -187,15 +203,18 @@ class Capture implements MediaSession {
     this.terminalEvent?.('error');
     this.report?.(signal);
     if (this.sawReleased) this.interruptCommand?.('released', false);
+    else if (this.userStopped) this.interruptCommand?.('stopped', false);
   }
 
   private async runCommand(command: () => Promise<void>, releaseCanDiscard?: () => boolean): Promise<boolean> {
-    // An abnormal terminal state can preempt a hung stop for discard only.
+    // An abnormal terminal state (or USER stopped plus failure) can preempt a
+    // hung stop for discard only.
     // While releasing, only an observed release permits early close, and only
     // if saving is already vetoed. A matching USER event alone cannot save.
     const interrupted = new Promise<boolean>((resolve) => {
       this.interruptCommand = (state: media.AVRecorderState, abnormal: boolean) => {
-        const discard = releaseCanDiscard === undefined ? abnormal : state === 'released' && releaseCanDiscard();
+        const discard = releaseCanDiscard === undefined ? abnormal || (state === 'stopped' && this.failed) :
+          state === 'released' && releaseCanDiscard();
         if (discard) resolve(false);
       };
     });

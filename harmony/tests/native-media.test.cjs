@@ -706,7 +706,7 @@ for (const state of ['error', 'stopped', 'released']) {
   });
 }
 
-test('a bare recorder error or USER stopped cannot bypass the held stop command', async () => {
+test('a raw error while the recorder is still started cannot bypass the held stop command', async () => {
   const options = { stopGate: gate() };
   const h = harness(options);
   h.controller.initialize();
@@ -715,13 +715,110 @@ test('a bare recorder error or USER stopped cannot bypass the held stop command'
   const close = h.controller.stop();
   const recorder = h.recorders[0];
   recorder.error();
-  recorder.setState('stopped', USER);
   await turn();
   assert.deepEqual(h.calls, ['open', 'start', 'stop']);
   assert.equal(h.state().phase, 'closing');
   options.stopGate.resolve();
   await close;
   assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  assert.deepEqual(h.saved(), []);
+});
+
+for (const state of ['error', 'stopped', 'released']) {
+  for (const ordering of ['raw callback sees property', 'later state callback follows raw error']) {
+    test(`recorder discards during held stop: ${state}, ${ordering}`, async () => {
+      const options = { stopGate: gate(), releaseGate: gate() };
+      const h = harness(options);
+      h.controller.initialize();
+      h.show();
+      await h.controller.record();
+      const recorder = h.recorders[0];
+      h.controller.setForeground(false);
+      assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+      if (ordering === 'raw callback sees property') {
+        recorder.state = state;
+        await turn();
+        assert.deepEqual(h.calls, ['open', 'start', 'stop'], 'property alone emits no signal');
+      }
+      recorder.error();
+      if (ordering === 'later state callback follows raw error') {
+        await turn();
+        assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+        recorder.setState(state, state === 'stopped' ? USER : BACKGROUND);
+      }
+      await turn();
+      const expected = state === 'released' ? ['open', 'start', 'stop'] : ['open', 'start', 'stop', 'release'];
+      assert.deepEqual(h.calls, state === 'released' ? [...expected, 'close fd', 'unlink'] : expected);
+      if (state !== 'released') {
+        assert.equal(h.pending().length, 1);
+        options.releaseGate.resolve();
+        await turn();
+      }
+      assert.equal(h.state().phase, 'idle');
+      assert.deepEqual(h.saved(), []);
+      assert.deepEqual(h.pending(), []);
+      recorder.listeners.stateChange(state, BACKGROUND);
+      recorder.error();
+      options.stopGate.reject(new Error('late stop failure'));
+      await turn();
+      assert.deepEqual(h.calls, [...expected, 'close fd', 'unlink']);
+    });
+  }
+}
+
+test('USER stopped before an error still proves discard is safe while stop is held', async () => {
+  const options = { stopGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const recorder = h.recorders[0];
+  const close = h.controller.stop();
+  recorder.listeners.stateChange('stopped', USER); // Getter still shows started.
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop']);
+  recorder.error();
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  options.stopGate.reject(new Error('late stop failure'));
+  await close;
+  assert.deepEqual(h.saved(), []);
+});
+
+test('raw error with released property alone discards during a held release', async () => {
+  const options = { releaseGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  await h.controller.record();
+  const close = h.controller.stop();
+  await turn();
+  const recorder = h.recorders[0];
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release']);
+  recorder.state = 'released';
+  recorder.error();
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  options.releaseGate.reject(new Error('late release failure'));
+  await close;
+  assert.deepEqual(h.saved(), []);
+});
+
+test('raw error with error property alone releases during a held start', async () => {
+  const options = { startGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  const start = h.controller.record();
+  await turn();
+  const recorder = h.recorders[0];
+  h.controller.setForeground(false);
+  recorder.state = 'error';
+  recorder.error();
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'release', 'close fd', 'unlink']);
+  options.startGate.reject(new Error('late start failure'));
+  await start;
   assert.deepEqual(h.saved(), []);
 });
 
