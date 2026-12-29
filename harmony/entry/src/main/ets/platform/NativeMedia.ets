@@ -62,6 +62,8 @@ class Capture implements MediaSession {
   private output?: fs.File;
   private report?: (signal: MediaSignal) => void;
   private sawStarted: boolean = false;
+  private sawAbortState: boolean = false;
+  private sawReleased: boolean = false;
   private stopIssued: boolean = false;
   private releaseIssued: boolean = false;
   private userStopped: boolean = false;
@@ -105,7 +107,11 @@ class Capture implements MediaSession {
   cancelStart(): void {
     // The property can already reflect a completed transition while its event is queued.
     const state = this.recorder?.state;
-    if (state === 'started' || state === 'paused') this.report?.('started');
+    if (state === 'error' || state === 'stopped' || state === 'released') {
+      this.nativeAbortState(state);
+    } else if (state === 'started' || state === 'paused') {
+      this.report?.('started');
+    }
   }
 
   async close(canSave: () => boolean): Promise<boolean> {
@@ -114,7 +120,8 @@ class Capture implements MediaSession {
     const recorder = this.recorder;
     if (recorder !== undefined) {
       const state = recorder.state;
-      if (!this.stopIssued && (state === 'started' || state === 'paused' || (state === 'prepared' && this.sawStarted))) {
+      if (!this.stopIssued && !this.sawAbortState &&
+        (state === 'started' || state === 'paused' || (state === 'prepared' && this.sawStarted))) {
         this.stopIssued = true;
         try {
           await recorder.stop();
@@ -123,7 +130,7 @@ class Capture implements MediaSession {
           this.nativeError();
         }
       }
-      if (recorder.state !== 'released') {
+      if (!this.sawReleased && recorder.state !== 'released') {
         this.releaseIssued = true;
         await recorder.release();
         if (stopped && canSave() && !this.failed) released = await this.waitForTerminal('released');
@@ -152,17 +159,31 @@ class Capture implements MediaSession {
       this.userStopped = true;
       this.terminalEvent?.('stopped');
     } else if (state === 'released' && user && this.releaseIssued) {
+      this.sawReleased = true;
       this.userReleased = true;
       this.terminalEvent?.('released');
-    } else if (state === 'error' || state === 'paused' || state === 'stopped' || state === 'released') {
+    } else if (state === 'error' || state === 'stopped' || state === 'released') {
+      this.nativeAbortState(state);
+    } else if (state === 'paused') {
+      // A paused recorder can still be stopped; it must not wait for start().
+      this.sawStarted = true;
       this.nativeError();
+      this.report?.('started');
     }
   }
 
-  private nativeError(): void {
+  private nativeAbortState(state: media.AVRecorderState): void {
+    this.sawAbortState = true;
+    if (state === 'released') this.sawReleased = true;
+    // Only a known state transition, not the separate error callback, proves
+    // stop is no longer needed and cleanup can proceed during an in-flight start.
+    this.nativeError('terminated');
+  }
+
+  private nativeError(signal: MediaSignal = 'error'): void {
     this.failed = true;
     this.terminalEvent?.('error');
-    this.report?.('error');
+    this.report?.(signal);
   }
 
   private async waitForTerminal(expected: media.AVRecorderState): Promise<boolean> {

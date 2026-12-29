@@ -83,6 +83,7 @@ function harness(options = {}) {
       if (!options.manualStopEvent) this.setState('stopped');
     }
     async release() {
+      assert.notEqual(this.state, 'released');
       calls.push('release');
       if (options.releaseGate) await options.releaseGate.promise;
       if (options.releaseFails) throw new Error('Cannot release');
@@ -202,6 +203,126 @@ test('manual cancellation sees native started property before the callback is de
   assert.equal(h.state().phase, 'idle');
   options.startGate.resolve();
   await start;
+  assert.deepEqual(h.saved(), []);
+});
+
+for (const state of ['error', 'stopped', 'released']) {
+  for (const order of ['after hiding', 'in foreground', 'property before callback', 'callback before property']) {
+    test(`native ${state} aborts pending start without waiting: ${order}`, async () => {
+      const options = { startGate: gate(), releaseGate: gate() };
+      const h = harness(options);
+      h.controller.initialize();
+      h.show();
+      const start = h.controller.record();
+      await turn();
+      const recorder = h.recorders[0];
+      assert.deepEqual(h.calls, ['open', 'start']);
+      if (order === 'after hiding') h.controller.setForeground(false);
+      if (order === 'property before callback') {
+        recorder.state = state;
+        h.controller.setForeground(false);
+      } else if (order === 'callback before property') {
+        h.controller.setForeground(false);
+        recorder.listeners.stateChange(state, BACKGROUND);
+        recorder.state = state;
+      } else {
+        recorder.setState(state, BACKGROUND);
+      }
+      const expected = state === 'released' ? ['open', 'start'] : ['open', 'start', 'release'];
+      assert.deepEqual(h.calls, state === 'released' ? [...expected, 'close fd', 'unlink'] : expected);
+      assert.deepEqual(h.saved(), []);
+
+      // Repeat and deliver a queued older 'started' notification while cleanup may still be in flight.
+      recorder.listeners.stateChange(state, BACKGROUND);
+      recorder.listeners.stateChange('started', USER);
+      options.releaseGate.resolve();
+      await turn();
+      assert.deepEqual(h.calls, [...expected, 'close fd', 'unlink']);
+      assert.equal(h.state().phase, 'idle');
+      assert.deepEqual(h.pending(), []);
+      assert.deepEqual(h.saved(), []);
+
+      const previousGate = options.startGate;
+      options.startGate = undefined;
+      h.show();
+      await h.controller.record();
+      recorder.listeners.stateChange('error', BACKGROUND);
+      if (order === 'in foreground') previousGate.reject(new Error('late start rejection'));
+      else previousGate.resolve();
+      await start;
+      assert.equal(h.state().phase, 'recording');
+      assert.equal(h.recorders.length, 2);
+      await h.controller.stop();
+      assert.equal(h.saved().length, 1);
+    });
+  }
+}
+
+test('native pause during cancelled start stops and releases rather than waiting for start', async () => {
+  const options = { startGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  const start = h.controller.record();
+  await turn();
+  h.controller.setForeground(false);
+  h.recorders[0].setState('paused', BACKGROUND);
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  assert.equal(h.state().phase, 'idle');
+  options.startGate.resolve();
+  await start;
+  assert.deepEqual(h.saved(), []);
+});
+
+test('release rejection during terminal-start cleanup blocks until retry, without releasing an ended handle twice', async () => {
+  const options = { startGate: gate(), releaseGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  const start = h.controller.record();
+  await turn();
+  const recorder = h.recorders[0];
+  h.controller.setForeground(false);
+  recorder.setState('error', BACKGROUND);
+  options.releaseGate.reject(new Error('release interrupted'));
+  await turn();
+  assert.equal(h.state().phase, 'blocked');
+  assert.equal(h.pending().length, 1);
+  assert.deepEqual(h.calls, ['open', 'start', 'release']);
+  h.show();
+  await h.controller.record();
+  assert.equal(h.permissionChecks(), 1);
+  recorder.listeners.stateChange('released', BACKGROUND);
+  await h.controller.retryCleanup();
+  assert.deepEqual(h.calls, ['open', 'start', 'release', 'close fd', 'unlink']);
+  assert.equal(h.state().phase, 'idle');
+  options.startGate.resolve();
+  await start;
+  assert.deepEqual(h.saved(), []);
+});
+
+test('raw recorder error alone vetoes start without claiming that the recorder has entered a terminal state', async () => {
+  const options = { startGate: gate() };
+  const h = harness(options);
+  h.controller.initialize();
+  h.show();
+  const start = h.controller.record();
+  await turn();
+  const recorder = h.recorders[0];
+  h.controller.setForeground(false);
+  recorder.error();
+  await turn();
+  assert.equal(recorder.state, 'prepared');
+  assert.deepEqual(h.calls, ['open', 'start']);
+  assert.equal(h.state().phase, 'starting');
+
+  recorder.setState('started');
+  await turn();
+  assert.deepEqual(h.calls, ['open', 'start', 'stop', 'release', 'close fd', 'unlink']);
+  options.startGate.resolve();
+  await start;
+  assert.equal(h.state().phase, 'idle');
   assert.deepEqual(h.saved(), []);
 });
 

@@ -4,7 +4,7 @@ import { Archive, Recording } from './Archive';
 
 export type Phase = 'idle' | 'permission' | 'starting' | 'recording' | 'playLoading' | 'playing' |
   'closing' | 'blocked';
-export type MediaSignal = 'started' | 'completed' | 'error';
+export type MediaSignal = 'started' | 'completed' | 'error' | 'terminated';
 
 export interface ViewState {
   phase: Phase;
@@ -190,7 +190,7 @@ export class RecorderController {
     } catch (_) {
       if (!op.cancelled) op.failed = true;
     }
-    // The started event may already have driven cleanup, even while start() was pending.
+    // A native state event may already have driven cleanup while start() was pending.
     if (this.op !== op || this.phase === 'closing' || this.phase === 'blocked') return;
     if (!this.canStart(op)) {
       await this.finishStart(op);
@@ -202,14 +202,18 @@ export class RecorderController {
 
   private onSignal(op: Operation, signal: MediaSignal): void {
     if (this.op !== op) return;
-    if (signal === 'error') op.failed = true;
+    if (signal === 'error' || signal === 'terminated') op.failed = true;
     if (this.phase === 'closing' || this.phase === 'blocked') return;
     if (signal === 'started') {
       op.nativeStarted = true;
       if (this.phase === 'starting' && !this.canStart(op)) this.finishStart(op).catch(() => {});
       return;
     }
-    if (this.phase === 'starting' || this.phase === 'playLoading') {
+    if (this.phase === 'starting' && signal === 'terminated') {
+      // The recorder has left its active states; release even if the prior
+      // start command is still pending or the user already cancelled it.
+      this.finishStart(op).catch(() => {});
+    } else if (this.phase === 'starting' || this.phase === 'playLoading') {
       this.cancelPending(op).catch(() => {});
     } else {
       op.finishMessage = signal === 'completed' ? 'Playback finished.' :
