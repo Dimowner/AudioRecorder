@@ -1024,7 +1024,9 @@ class HomeViewModel @Inject constructor(
             val activeRecord = recordsDataSource.getActiveRecord()
             if (activeRecord != null) {
                 performRenameActiveRecord(newName, activeRecord)
-                recordsDataSource.updateRecordDescription(activeRecord.id, newDescription, writeToFile)
+                if (!recordsDataSource.updateRecordDescription(activeRecord.id, newDescription, writeToFile)) {
+                    handleError(getApplication<Application>().getString(R.string.msg_operation_failed_generic))
+                }
                 updateState(false)
             }
         }
@@ -1050,12 +1052,19 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(ioDispatcher) {
             val activeRecord = recordsDataSource.getActiveRecord()
             if (activeRecord != null) {
-                recordsDataSource.updateRecordDescription(activeRecord.id, description, writeToFile)
-                withContext(mainDispatcher) {
-                    _state.value = _state.value.copy(
-                        showDescriptionDialog = false,
-                        recordDescription = description,
-                    )
+                if (recordsDataSource.updateRecordDescription(activeRecord.id, description, writeToFile)) {
+                    withContext(mainDispatcher) {
+                        _state.value = _state.value.copy(
+                            showDescriptionDialog = false,
+                            recordDescription = description,
+                        )
+                    }
+                } else {
+                    withContext(mainDispatcher) {
+                        _state.value = _state.value.copy(showDescriptionDialog = false)
+                    }
+                    handleError(getApplication<Application>().getString(R.string.msg_operation_failed_generic))
+                    updateState(false)
                 }
             } else {
                 withContext(mainDispatcher) {
